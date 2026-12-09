@@ -1,0 +1,340 @@
+openapi: 3.0.3
+info:
+  title: rep-mind-map API
+  version: 0.1.0
+  description: Локальный HTTP-интерфейс для UC01 и UC03.
+servers:
+  - url: http://127.0.0.1:3000
+    description: Адрес локального API
+paths:
+  /graphs:
+    post:
+      operationId: createGraph
+      summary: Построить граф проекта
+      description: >-
+        Строит граф синхронно. Если отдельные файлы пропущены, возвращает
+        граф по остальным файлам и список предупреждений. Каждый успешный
+        запуск создаёт новый граф, который доступен до перезапуска сервера.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGraphRequest'
+      responses:
+        '201':
+          description: Граф создан. Location содержит адрес для чтения графа.
+          headers:
+            Location:
+              schema:
+                type: string
+              example: /graphs/42
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateGraphResponse'
+        '400':
+          description: Некорректный JSON, отсутствует непустой projectPath или запрос не принят локальным API.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidRequest:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Укажите непустой путь к папке проекта.
+        '422':
+          description: С указанной папкой построить граф невозможно.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                projectNotFound:
+                  value:
+                    code: PROJECT_NOT_FOUND
+                    message: Папка проекта не найдена или путь указывает на файл.
+                projectNotReadable:
+                  value:
+                    code: PROJECT_NOT_READABLE
+                    message: Не удалось прочитать папку проекта.
+                noSourceFiles:
+                  value:
+                    code: NO_SOURCE_FILES
+                    message: В папке нет файлов JavaScript или TypeScript.
+                noFilesParsed:
+                  value:
+                    code: NO_FILES_PARSED
+                    message: Не удалось разобрать ни один исходный файл.
+        '500':
+          description: Построение графа прервалось из-за внутренней ошибки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: GRAPH_BUILD_FAILED
+                message: Не удалось построить граф проекта.
+  /graphs/{graphId}:
+    parameters:
+      - $ref: '#/components/parameters/GraphId'
+    get:
+      operationId: getGraph
+      summary: Получить готовый граф
+      responses:
+        '200':
+          description: Узлы, зависимости и группы циклов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectGraph'
+        '404':
+          $ref: '#/components/responses/GraphNotFound'
+  /graphs/{graphId}/nodes/{nodeId}:
+    parameters:
+      - $ref: '#/components/parameters/GraphId'
+      - $ref: '#/components/parameters/NodeId'
+    get:
+      operationId: getGraphNode
+      summary: Получить сведения об узле
+      responses:
+        '200':
+          description: Узел графа и его расположение в исходном коде.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphNode'
+        '404':
+          $ref: '#/components/responses/GraphOrNodeNotFound'
+  /graphs/{graphId}/nodes/{nodeId}/edges:
+    parameters:
+      - $ref: '#/components/parameters/GraphId'
+      - $ref: '#/components/parameters/NodeId'
+    get:
+      operationId: getGraphNodeEdges
+      summary: Просмотреть входящие и исходящие связи узла
+      responses:
+        '200':
+          description: Два списка связей. Если связей нет, списки пусты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeEdges'
+        '404':
+          $ref: '#/components/responses/GraphOrNodeNotFound'
+components:
+  parameters:
+    GraphId:
+      name: graphId
+      in: path
+      required: true
+      description: ID графа, полученный при его создании.
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: '42'
+    NodeId:
+      name: nodeId
+      in: path
+      required: true
+      description: ID узла в указанном графе. Путь исходного файла хранится в filePath.
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: n7
+  responses:
+    GraphNotFound:
+      description: Граф с таким ID недоступен.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: GRAPH_NOT_FOUND
+            message: Граф не найден. Постройте его заново.
+    GraphOrNodeNotFound:
+      description: Граф недоступен или выбранный узел в нём отсутствует.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            graphNotFound:
+              value:
+                code: GRAPH_NOT_FOUND
+                message: Граф не найден. Постройте его заново.
+            nodeNotFound:
+              value:
+                code: NODE_NOT_FOUND
+                message: Узел не найден в выбранном графе.
+  schemas:
+    Identifier:
+      type: string
+      pattern: '^[A-Za-z0-9_-]+$'
+      example: n7
+    CreateGraphRequest:
+      type: object
+      required: [projectPath]
+      properties:
+        projectPath:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Путь к папке на компьютере, где запущен локальный API.
+          example: D:/projects/demo
+    CreateGraphResponse:
+      type: object
+      required: [graphId, summary, warnings]
+      properties:
+        graphId:
+          $ref: '#/components/schemas/Identifier'
+        summary:
+          type: object
+          required: [fileCount, nodeCount, edgeCount, cycleCount]
+          properties:
+            fileCount:
+              type: integer
+              minimum: 0
+            nodeCount:
+              type: integer
+              minimum: 0
+            edgeCount:
+              type: integer
+              minimum: 0
+            cycleCount:
+              type: integer
+              minimum: 0
+        warnings:
+          type: array
+          description: Ошибки по пропущенным файлам во время успешного анализа.
+          items:
+            $ref: '#/components/schemas/FileWarning'
+      example:
+        graphId: '42'
+        summary:
+          fileCount: 3
+          nodeCount: 2
+          edgeCount: 1
+          cycleCount: 0
+        warnings:
+          - code: FILE_PARSE_FAILED
+            filePath: src/draft.ts
+            line: 12
+            message: Файл пропущен из-за синтаксической ошибки.
+    FileWarning:
+      type: object
+      required: [code, filePath, line, message]
+      properties:
+        code:
+          type: string
+          enum: [FILE_PARSE_FAILED]
+        filePath:
+          type: string
+        line:
+          type: integer
+          minimum: 1
+        message:
+          type: string
+    ProjectGraph:
+      type: object
+      required: [nodes, edges, cycles]
+      properties:
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/GraphNode'
+        edges:
+          type: array
+          items:
+            $ref: '#/components/schemas/GraphEdge'
+        cycles:
+          type: array
+          items:
+            type: object
+            required: [edgeIds]
+            properties:
+              edgeIds:
+                type: array
+                minItems: 1
+                items:
+                  $ref: '#/components/schemas/Identifier'
+    GraphNode:
+      type: object
+      required: [id, name, kind, filePath, line, parentId]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          type: string
+          example: buildGraph
+        kind:
+          type: string
+          enum: [module, class, function, method]
+        filePath:
+          type: string
+          example: src/graph/index.ts
+        line:
+          type: integer
+          minimum: 1
+        parentId:
+          type: string
+          nullable: true
+          pattern: '^[A-Za-z0-9_-]+$'
+    GraphEdge:
+      type: object
+      required: [id, sourceId, targetId, targetReference, kind, state]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        sourceId:
+          $ref: '#/components/schemas/Identifier'
+        targetId:
+          type: string
+          nullable: true
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: null для зависимости, цель которой не удалось разрешить.
+        targetReference:
+          type: string
+        kind:
+          type: string
+          enum: [import, call]
+        state:
+          type: string
+          enum: [valid, broken, cyclic]
+    NodeEdges:
+      type: object
+      required: [incoming, outgoing]
+      properties:
+        incoming:
+          type: array
+          items:
+            $ref: '#/components/schemas/GraphEdge'
+        outgoing:
+          type: array
+          items:
+            $ref: '#/components/schemas/GraphEdge'
+      example:
+        incoming: []
+        outgoing:
+          - id: dependency-1
+            sourceId: n7
+            targetId: null
+            targetReference: ./missing.js
+            kind: import
+            state: broken
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - PROJECT_NOT_FOUND
+            - PROJECT_NOT_READABLE
+            - NO_SOURCE_FILES
+            - NO_FILES_PARSED
+            - GRAPH_BUILD_FAILED
+            - GRAPH_NOT_FOUND
+            - NODE_NOT_FOUND
+        message:
+          type: string

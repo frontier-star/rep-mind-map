@@ -17,7 +17,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/renderer",
     "test": "vitest run",
     "lint": "eslint .",
-    "start": "node dist/cli/index.js"
+    "start": "node dist/cli/index.js",
+    "api": "node dist/api/index.js"
   },
   "keywords": [
     "typescript",
