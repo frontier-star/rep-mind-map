@@ -1,0 +1,40 @@
+@startuml
+title UC03. Просмотреть связи элемента
+hide footbox
+
+actor "Разработчик" as User
+boundary GraphView as View
+control ElementSelectionManager as Manager
+boundary ElementDetailsPanel as Panel
+
+note over View, Panel
+  Локальный index.html открыт.
+  Менеджер уже получил ProjectGraph из JSON внутри страницы.
+end note
+
+User -> View: Выбирает узел\n(клик, Enter или пробел)
+View -> Manager: selectElement(elementId)
+activate Manager
+Manager -> Manager: Ищет элемент по ID в ProjectGraph
+
+alt Элемент найден
+    Manager -> Manager: Находит входящие связи по targetId\nи исходящие по sourceId
+    Manager -> Manager: Собирает список соседей и данные для панели\nДля сломанной связи берёт targetReference
+    Manager -> View: highlightElements(elementId, connectedElementIds)
+    View -> View: Выделяет узел, оставляет акцент на связанных узлах\nи рёбрах, приглушает остальные
+    Manager -> Panel: showElementDetails(name, kind, filePath, line,\nincoming, outgoing)
+    Panel -> Panel: Показывает сведения об узле\nи два списка связей
+else Элемент отсутствует в ProjectGraph
+    note right of Manager: Текущий вид графа сохраняется.
+end
+deactivate Manager
+
+opt Escape при фокусе в графе или клик вне узла в области графа
+    User -> View: Сбрасывает выбор
+    View -> Manager: clearSelection()
+    activate Manager
+    Manager -> View: resetHighlight()
+    Manager -> Panel: hide()
+    deactivate Manager
+end
+@enduml

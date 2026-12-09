@@ -1,0 +1,165 @@
+@startuml
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "src/cli" {
+  class ConsoleView <<boundary>> {
+    + start(projectPath: string): void
+    + showFilesFound(fileCount: number): void
+    + showNoSourceFiles(): void
+    + showParseErrors(parseErrors: ParseError[]): void
+    + showAnalysisSummary(elementCount: number, dependencyCount: number, cycleCount: number, parseErrorCount: number): void
+    + showPageSaved(pagePath: string): void
+    + showBrowserStatus(opened: boolean): void
+  }
+  class GraphBuildManager <<control>> {
+    - outputPath: string
+    + buildProjectGraph(projectPath: string): void
+  }
+  class BrowserLauncher <<control>> {
+    + openInBrowser(pagePath: string): boolean
+  }
+}
+
+package "src/parser" {
+  class ProjectParser <<control>> {
+    + parseProject(projectPath: string): ParseResult
+    - findProjectFiles(projectPath: string, parseErrors: ParseError[]): string[]
+  }
+}
+
+package "src/graph" {
+  class GraphBuilder <<control>> {
+    + buildGraph(parseResult: ParseResult): ProjectGraph
+  }
+}
+
+package "src/html" {
+  class HtmlPageGenerator <<control>> {
+    - rendererScript: string
+    + generatePage(projectGraph: ProjectGraph, outputPath: string): string
+  }
+}
+
+package "src/shared" {
+  interface IConsoleView
+  interface IGraphBuildManager
+  interface IBrowserLauncher
+  interface IProjectParser
+  interface IGraphBuilder
+  interface IPageGenerator
+  class ParseResult <<entity>> {
+    + fileCount: number [0..1]
+    + elements: CodeElement[]
+    + dependencies: Dependency[]
+    + parseErrors: ParseError[]
+  }
+  class ProjectGraph <<entity>> {
+    + nodes: GraphNode[]
+    + edges: GraphEdge[]
+    + cycles: DependencyCycle[]
+  }
+  class CodeElement <<entity>> {
+    + id: string
+    + name: string
+    + kind: CodeElementKind
+    + filePath: string
+    + line: number
+    + parentId: string | null
+  }
+  class Dependency <<entity>> {
+    + sourceId: string
+    + targetReference: string
+    + kind: DependencyKind
+  }
+  class ParseError <<entity>> {
+    + filePath: string
+    + line: number
+    + message: string
+  }
+  class GraphEdge <<entity>> {
+    + id: string
+    + sourceId: string
+    + targetId: string | null
+    + targetReference: string
+    + kind: DependencyKind
+    + state: DependencyState
+  }
+  class DependencyCycle <<entity>> {
+    + edgeIds: string[]
+  }
+  enum CodeElementKind {
+    module
+    class
+    function
+    method
+  }
+  enum DependencyKind {
+    import
+    call
+  }
+  enum DependencyState {
+    valid
+    broken
+    cyclic
+  }
+}
+
+package "src/renderer" {
+  interface IGraphView
+  interface IElementSelectionManager
+  interface IElementDetailsPanel
+  class GraphView <<boundary>> {
+    + connectSelection(selectionManager: IElementSelectionManager): void
+    + highlightElements(selectedElementId: string, connectedElementIds: string[]): void
+    + resetHighlight(): void
+  }
+  class ElementSelectionManager <<control>> {
+    + selectElement(elementId: string): void
+    + clearSelection(): void
+  }
+  class ElementDetailsPanel <<boundary>> {
+    - connectionLimit: number = 20
+    + showElementDetails(elementName: string, elementKind: CodeElementKind, filePath: string, line: number, incoming: ConnectionItem[], outgoing: ConnectionItem[]): void
+    + hide(): void
+  }
+  class ConnectionItem <<entity>> {
+    + elementName: string
+    + kind: DependencyKind
+    + state: DependencyState
+  }
+}
+
+ConsoleView ..|> IConsoleView
+GraphBuildManager ..|> IGraphBuildManager
+BrowserLauncher ..|> IBrowserLauncher
+ProjectParser ..|> IProjectParser
+GraphBuilder ..|> IGraphBuilder
+HtmlPageGenerator ..|> IPageGenerator
+GraphBuildManager --> "1" IConsoleView
+GraphBuildManager --> "1" IProjectParser
+GraphBuildManager --> "1" IGraphBuilder
+GraphBuildManager --> "1" IPageGenerator
+GraphBuildManager --> "1" IBrowserLauncher
+ProjectParser ..> ParseResult : <<create>>
+GraphBuilder ..> ParseResult : <<use>>
+GraphBuilder ..> ProjectGraph : <<create>>
+HtmlPageGenerator ..> ProjectGraph : <<use>>
+ParseResult o-- "0..*" CodeElement
+ParseResult *-- "0..*" Dependency
+ParseResult *-- "0..*" ParseError
+ProjectGraph o-- "0..*" CodeElement
+ProjectGraph *-- "0..*" GraphEdge
+ProjectGraph *-- "0..*" DependencyCycle
+GraphEdge ..> "1" CodeElement : источник
+GraphEdge ..> "0..1" CodeElement : цель
+DependencyCycle o-- "1..*" GraphEdge
+GraphView ..|> IGraphView
+ElementSelectionManager ..|> IElementSelectionManager
+ElementDetailsPanel ..|> IElementDetailsPanel
+GraphView ..> IElementSelectionManager : передаёт выбор
+ElementSelectionManager --> "1" IGraphView
+ElementSelectionManager --> "1" IElementDetailsPanel
+ElementSelectionManager --> "1" ProjectGraph
+ElementDetailsPanel ..> ConnectionItem : <<use>>
+@enduml
