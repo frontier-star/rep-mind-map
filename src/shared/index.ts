@@ -27,6 +27,7 @@ export type ParseError = {
 };
 
 export type ParseResult = {
+  readonly fileCount?: number;
   readonly elements: CodeElement[];
   readonly dependencies: Dependency[];
   readonly parseErrors: ParseError[];
@@ -43,6 +44,7 @@ export type GraphEdge = {
 };
 
 export type DependencyCycle = {
+  // Рёбра одной группы взаимно достижимых элементов.
   readonly edgeIds: string[];
 };
 
@@ -76,10 +78,15 @@ export type IGraphBuildManager = {
 export type IConsoleView = {
   start(projectPath: string): void;
   showFilesFound(fileCount: number): void;
+  showNoSourceFiles(): void;
+  showNoFilesParsed(): void;
+  showParseErrors(parseErrors: ParseError[]): void;
   showAnalysisSummary(
     elementCount: number,
     dependencyCount: number,
     cycleCount: number,
     parseErrorCount: number,
   ): void;
+  showPageSaved(pagePath: string): void;
+  showBrowserStatus(opened: boolean): void;
 };

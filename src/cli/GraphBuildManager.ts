@@ -34,8 +34,23 @@ export class GraphBuildManager implements IGraphBuildManager {
   buildProjectGraph(projectPath: string): void {
     this.consoleView.start(projectPath);
     const parseResult = this.projectParser.parseProject(projectPath);
-    const fileCount = new Set(parseResult.elements.map((element) => element.filePath)).size;
+    const analyzedPaths = new Set(parseResult.elements.map((element) => element.filePath));
+    for (const parseError of parseResult.parseErrors) {
+      analyzedPaths.add(parseError.filePath);
+    }
+    const fileCount = parseResult.fileCount ?? analyzedPaths.size;
     this.consoleView.showFilesFound(fileCount);
+    if (fileCount === 0) {
+      this.consoleView.showParseErrors(parseResult.parseErrors);
+      this.consoleView.showNoSourceFiles();
+      return;
+    }
+
+    if (parseResult.elements.length === 0) {
+      this.consoleView.showParseErrors(parseResult.parseErrors);
+      this.consoleView.showNoFilesParsed();
+      return;
+    }
 
     const projectGraph = this.graphBuilder.buildGraph(parseResult);
     this.consoleView.showAnalysisSummary(
@@ -44,13 +59,10 @@ export class GraphBuildManager implements IGraphBuildManager {
       projectGraph.cycles.length,
       parseResult.parseErrors.length,
     );
+    this.consoleView.showParseErrors(parseResult.parseErrors);
 
     const pagePath = this.pageGenerator.generatePage(projectGraph, this.outputPath);
-    console.log(`Страница сохранена: ${pagePath}`);
-    if (!this.browserLauncher.openInBrowser(pagePath)) {
-      console.warn("Не удалось открыть браузер автоматически. Откройте сохранённый HTML вручную.");
-      return;
-    }
-    console.log("Команда открытия страницы передана браузеру.");
+    this.consoleView.showPageSaved(pagePath);
+    this.consoleView.showBrowserStatus(this.browserLauncher.openInBrowser(pagePath));
   }
 }

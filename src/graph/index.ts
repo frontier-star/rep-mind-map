@@ -1,27 +1,26 @@
-import type { IGraphBuilder, ParseResult, ProjectGraph } from "../shared/index.js";
+import type { GraphEdge, IGraphBuilder, ParseResult, ProjectGraph } from "../shared/index.js";
+import { markCycles } from "./markCycles.js";
 
-// Заглушка UC01: ссылки уже содержат id, поиск циклов ещё не реализован.
 export class GraphBuilder implements IGraphBuilder {
   constructor() {}
 
   buildGraph(parseResult: ParseResult): ProjectGraph {
-    const elementIds = new Set(parseResult.elements.map((element) => element.id));
+    const nodes = [...parseResult.elements];
+    const elementIds = new Set(nodes.map((element) => element.id));
+    const edges = parseResult.dependencies.map<GraphEdge>((dependency, dependencyIndex) => {
+      const targetExists = elementIds.has(dependency.targetReference);
 
-    return {
-      nodes: [...parseResult.elements],
-      edges: parseResult.dependencies.map((dependency, dependencyIndex) => {
-        const targetExists = elementIds.has(dependency.targetReference);
+      return {
+        id: `dependency-${dependencyIndex + 1}`,
+        sourceId: dependency.sourceId,
+        targetId: targetExists ? dependency.targetReference : null,
+        targetReference: dependency.targetReference,
+        kind: dependency.kind,
+        state: targetExists ? "valid" : "broken",
+      };
+    });
+    const cycles = markCycles(edges);
 
-        return {
-          id: `dependency-${dependencyIndex + 1}`,
-          sourceId: dependency.sourceId,
-          targetId: targetExists ? dependency.targetReference : null,
-          targetReference: dependency.targetReference,
-          kind: dependency.kind,
-          state: targetExists ? "valid" : "broken",
-        };
-      }),
-      cycles: [],
-    };
+    return { nodes, edges, cycles };
   }
 }
