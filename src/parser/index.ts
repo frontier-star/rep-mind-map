@@ -1,29 +1,59 @@
 import { readdirSync } from "node:fs";
-import { basename, extname, join, posix, relative, sep } from "node:path";
+import { basename, extname, join, posix, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import type { CodeElement, Dependency, IProjectParser, ParseError, ParseResult } from "../shared/index.js";
 
 function resolveImport(filePath: string, reference: string, projectFiles: Set<string>): string {
   const target = posix.join(posix.dirname(filePath), reference);
-  const candidates = [target, `${target}.ts`, `${target}.js`, `${target}/index.ts`, `${target}/index.js`];
-  if (target.endsWith(".js")) candidates.push(`${target.slice(0, -3)}.ts`);
+  const candidates = [target];
+  for (const extension of [".ts", ".tsx", ".js", ".jsx"]) {
+    candidates.push(target + extension, target + "/index" + extension);
+    if (/\.jsx?$/.test(target)) candidates.push(target.replace(/\.jsx?$/, extension));
+  }
   return candidates.find((candidate) => projectFiles.has(candidate)) ?? reference;
+}
+
+function getElementName(node: ts.Node): string | undefined {
+  if (ts.isConstructorDeclaration(node)) return "constructor";
+  if (ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) {
+    return node.name?.getText() ?? "default";
+  }
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isClassExpression(node)) {
+    const parent = node.parent;
+    if (ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertyAssignment(parent)) {
+      return parent.name.getText();
+    }
+    return node.name?.getText();
+  }
 }
 
 export class ProjectParser implements IProjectParser {
   constructor() {}
 
   parseProject(projectPath: string): ParseResult {
+    projectPath = resolve(projectPath);
     const parseErrors: ParseError[] = [];
     const filePaths = this.findProjectFiles(projectPath, parseErrors);
     const projectFiles = new Set(filePaths);
-    const program = ts.createProgram(filePaths.map((filePath) => join(projectPath, filePath)), {
+    const options: ts.CompilerOptions = {
       allowJs: true,
       noEmit: true,
       noLib: true,
-      noResolve: true,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      module: ts.ModuleKind.ESNext,
+      jsx: ts.JsxEmit.Preserve,
       types: [],
-    });
+    };
+    const host = ts.createCompilerHost(options);
+    const paths = filePaths.map((filePath) => join(projectPath, filePath));
+    const allowed = new Set(paths.map((path) => host.getCanonicalFileName(path.replaceAll("\\", "/"))));
+    host.fileExists = (path) => allowed.has(host.getCanonicalFileName(path.replaceAll("\\", "/")));
+    host.readFile = (path) => host.fileExists(path) ? ts.sys.readFile(path) : undefined;
+    const program = ts.createProgram(paths, options, host);
+    // Связываем узлы AST до обхода: имена стрелочных функций берём из родительских объявлений.
+    const checker = program.getTypeChecker();
+    const declarations = new Map<ts.Node, string>();
+    const calls = new Map<ts.CallExpression | ts.NewExpression, string>();
     const elements: CodeElement[] = [];
     const dependencies: Dependency[] = [];
     for (const filePath of filePaths) {
@@ -42,6 +72,7 @@ export class ProjectParser implements IProjectParser {
       }
 
       elements.push({ id: filePath, name: basename(filePath), kind: "module", filePath, line: 1, parentId: null });
+      this.collectElements(sourceFile, filePath, elements, declarations, calls);
       for (const statement of sourceFile.statements) {
         if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
         const specifier = statement.moduleSpecifier;
@@ -56,7 +87,58 @@ export class ProjectParser implements IProjectParser {
       }
     }
 
+    this.resolveCalls(checker, calls, declarations, dependencies);
     return { fileCount: filePaths.length, elements, dependencies, parseErrors };
+  }
+
+  private collectElements(
+    file: ts.SourceFile,
+    filePath: string,
+    elements: CodeElement[],
+    declarations: Map<ts.Node, string>,
+    calls: Map<ts.CallExpression | ts.NewExpression, string>,
+  ): void {
+    const visit = (node: ts.Node, parentId: string): void => {
+      const name = getElementName(node);
+      if (name && (!ts.isFunctionLike(node) || ("body" in node && node.body))) {
+        const position = node.getStart(file);
+        const id = filePath + "#" + position;
+        const line = file.getLineAndCharacterOfPosition(position).line + 1;
+        const method = ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node)
+          || ts.isPropertyDeclaration(node.parent);
+        const kind = ts.isClassLike(node) ? "class" : method ? "method" : "function";
+        elements.push({ id, name, kind, filePath, line, parentId });
+        declarations.set(node, id);
+        parentId = id;
+      }
+      if (ts.isCallExpression(node) || ts.isNewExpression(node)) calls.set(node, parentId);
+      ts.forEachChild(node, (child) => visit(child, parentId));
+    };
+    visit(file, filePath);
+  }
+
+  // Второй проход нужен для ссылок на объявления в ещё не просмотренных файлах.
+  private resolveCalls(
+    checker: ts.TypeChecker,
+    calls: Map<ts.CallExpression | ts.NewExpression, string>,
+    declarations: Map<ts.Node, string>,
+    dependencies: Dependency[],
+  ): void {
+    const seen = new Set<string>();
+    for (const [call, sourceId] of calls) {
+      const signature = checker.getResolvedSignature(call);
+      const declaration = signature?.declaration;
+      const symbol = checker.getSymbolAtLocation(call.expression);
+      const target = symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      const implementation = target?.valueDeclaration;
+      const targetReference = (declaration && declarations.get(declaration))
+        ?? (implementation && declarations.get(implementation));
+      if (!targetReference) continue;
+      const key = JSON.stringify([sourceId, targetReference]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      dependencies.push({ sourceId, targetReference, kind: "call" });
+    }
   }
 
   private findProjectFiles(projectPath: string, parseErrors: ParseError[]): string[] {
@@ -70,9 +152,9 @@ export class ProjectParser implements IProjectParser {
       try {
         for (const entry of readdirSync(directory, { withFileTypes: true })) {
           const entryPath = join(directory, entry.name);
-          if (entry.isDirectory() && entry.name !== "node_modules" && entry.name !== ".git") {
+          if (entry.isDirectory() && !["node_modules", ".git", "dist", "coverage"].includes(entry.name)) {
             directories.push(entryPath);
-          } else if (entry.isFile() && [".js", ".ts"].includes(extname(entry.name).toLowerCase())) {
+          } else if (entry.isFile() && [".js", ".ts", ".jsx", ".tsx"].includes(extname(entry.name).toLowerCase())) {
             filePaths.push(relative(projectPath, entryPath).split(sep).join("/"));
           }
         }
