@@ -1,0 +1,304 @@
+import type { GraphEdge, GraphNode, ProjectGraph } from "../shared/index.js";
+import type { IGraphView, IElementSelectionManager } from "./ElementSelectionManager.js";
+import { folderLinks, getRootMap, groupFiles, type Direction } from "./dependencies.js";
+import { cardElement, elementKinds, nodeButton, showTree } from "./elements.js";
+import { arrange, type Link } from "./layout.js";
+import { bindViewport } from "./viewport.js";
+
+export class GraphView implements IGraphView {
+  private readonly graph: ProjectGraph;
+  private readonly nodes: Map<string, GraphNode>;
+  private readonly cards: Map<string, HTMLElement>;
+  private readonly issues: Set<string>;
+  private readonly canvas: HTMLElement;
+  private readonly trail: HTMLElement;
+  private readonly summary: HTMLElement;
+  private readonly fit: () => void;
+  private readonly files: GraphNode[];
+  private readonly folders: Map<string, GraphNode[]>;
+  private readonly children: Map<string, GraphNode[]>;
+  private root: GraphNode | undefined;
+  private direction: Direction;
+  private grouped: boolean;
+  private selected: string | undefined;
+  private selection!: IElementSelectionManager;
+
+  constructor(graph: ProjectGraph) {
+    this.graph = graph;
+    this.nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+    this.files = graph.nodes.filter((node) => node.kind === "module");
+    this.folders = groupFiles(this.files);
+    this.children = new Map();
+    for (const node of graph.nodes) {
+      if (!node.parentId) continue;
+      const children = this.children.get(node.parentId) ?? [];
+      children.push(node);
+      this.children.set(node.parentId, children);
+    }
+    this.cards = new Map();
+    this.issues = new Set();
+    for (const edge of graph.edges) {
+      if (edge.state === "valid") continue;
+      this.issues.add(edge.sourceId);
+      if (edge.targetId) this.issues.add(edge.targetId);
+    }
+    this.canvas = document.getElementById("canvas")!;
+    this.trail = document.getElementById("trail")!;
+    this.summary = document.getElementById("summary")!;
+    this.fit = bindViewport(this.canvas, this.cards);
+    this.direction = "outgoing";
+    this.grouped = this.canGroup();
+  }
+
+  connectSelection(selectionManager: IElementSelectionManager): void {
+    this.selection = selectionManager;
+    const tree = document.getElementById("tree")!;
+    const issues = document.getElementById("issues")!;
+    const refresh = () => this.refreshTree();
+    document.getElementById("search")!.oninput = refresh;
+    document.getElementById("filter")!.onchange = refresh;
+    issues.onclick = () => {
+      issues.setAttribute("aria-pressed", String(issues.getAttribute("aria-pressed") !== "true"));
+      document.body.classList.remove("graphPage--hidden");
+      refresh();
+    };
+    document.getElementById("menu")!.onclick = () => document.body.classList.toggle("graphPage--hidden");
+    document.getElementById("overview")!.onclick = () => this.overview();
+    tree.oncontextmenu = (event) => this.openRootMenu(event);
+    document.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLButtonElement>("button[data-id]");
+      if (button) this.navigate(button.dataset.id!);
+      else if (this.canvas.contains(event.target) && !event.target.closest(".graphPage__card")) this.clear();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !document.querySelector(":popover-open")) this.clear();
+    });
+    window.onhashchange = () => this.restore();
+    this.overview(false);
+    if (location.hash) this.restore();
+  }
+
+  highlightElements(selectedElementId: string, connectedElementIds: string[]): void {
+    const node = this.nodes.get(selectedElementId);
+    if (!node) return;
+    this.selected = node.id;
+    const visible = [...this.cards.values()].some((card) => card.dataset.node === node.id);
+    if (!visible) {
+      const ids = new Set([node.id, ...connectedElementIds]);
+      const nodes = this.graph.nodes.filter((item) => ids.has(item.id));
+      const edges = this.graph.edges.filter((edge) => edge.sourceId === node.id || edge.targetId === node.id);
+      this.showNodes(nodes, edges);
+    }
+    const neighbors = new Set(connectedElementIds);
+    for (const card of this.cards.values()) {
+      const id = card.dataset.node!;
+      const active = id === node.id;
+      card.classList.toggle("graphPage__card--active", active);
+      card.classList.toggle("graphPage__card--muted", !active && !neighbors.has(id));
+      card.querySelector("button")?.setAttribute("aria-pressed", String(active));
+    }
+    this.highlightLinks(node.id);
+    this.trail.replaceChildren();
+    for (const item of this.path(node)) this.trail.append(nodeButton(item));
+    if (node !== this.root) this.trail.append(this.rootButton(node));
+    this.summary.textContent = node.filePath + ":" + node.line + " · Esc — снять выделение";
+    this.refreshTree();
+    document.body.classList.remove("graphPage--hidden");
+  }
+
+  resetHighlight(): void {
+    this.selected = undefined;
+    for (const card of this.cards.values()) {
+      card.classList.remove("graphPage__card--active", "graphPage__card--muted");
+      card.querySelector("button")?.removeAttribute("aria-pressed");
+    }
+    this.highlightLinks();
+    this.showControls();
+    this.refreshTree();
+  }
+
+  private refreshTree(): void {
+    const active = this.selected ? this.nodes.get(this.selected) : this.root;
+    showTree(this.files, this.children, active, this.issues);
+  }
+
+  private path(node: GraphNode): GraphNode[] {
+    const path = [node];
+    while (node.parentId) {
+      node = this.nodes.get(node.parentId)!;
+      path.unshift(node);
+    }
+    return path;
+  }
+
+  private navigate(id: string): void {
+    if (location.hash === "#" + encodeURIComponent(id)) this.restore();
+    else location.hash = encodeURIComponent(id);
+  }
+
+  private restore(): void {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (id) this.selection.selectElement(id);
+    else this.selection.clearSelection();
+  }
+
+  private clear(): void {
+    if (!this.selected) return;
+    history.replaceState(null, "", location.pathname);
+    this.selection.clearSelection();
+  }
+
+  private rootButton(node: GraphNode): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.textContent = "Назначить корнем";
+    button.onclick = () => {
+      this.root = node;
+      this.overview();
+    };
+    return button;
+  }
+
+  private openRootMenu(event: MouseEvent): void {
+    if (!(event.target instanceof Element)) return;
+    const id = event.target.closest<HTMLButtonElement>("button[data-id]")?.dataset.id;
+    const node = id && this.nodes.get(id);
+    if (!node) return;
+    event.preventDefault();
+    const menu = this.rootButton(node);
+    menu.popover = "auto";
+    document.body.append(menu);
+    menu.addEventListener("click", () => menu.hidePopover());
+    menu.ontoggle = () => {
+      if (!menu.matches(":popover-open")) menu.remove();
+    };
+    menu.showPopover();
+    menu.style.left = Math.max(0, Math.min(event.clientX, innerWidth - menu.offsetWidth)) + "px";
+    menu.style.top = Math.max(0, Math.min(event.clientY, innerHeight - menu.offsetHeight)) + "px";
+    menu.focus();
+  }
+
+  private showControls(): void {
+    this.trail.replaceChildren();
+    this.summary.textContent = "Выберите элемент, чтобы увидеть входящие и исходящие связи";
+    if (this.root) {
+      const direction = document.createElement("select");
+      direction.setAttribute("aria-label", "Направление связей");
+      direction.add(new Option("Исходящие", "outgoing"));
+      direction.add(new Option("Входящие", "incoming"));
+      direction.add(new Option("Оба направления", "both"));
+      direction.value = this.direction;
+      direction.onchange = () => {
+        this.direction = direction.value as Direction;
+        this.overview();
+      };
+      const reset = document.createElement("button");
+      reset.textContent = "Сбросить корень";
+      reset.onclick = () => {
+        this.root = undefined;
+        this.overview();
+      };
+      this.trail.append(nodeButton(this.root), direction, reset);
+    } else if (this.canGroup()) {
+      const toggle = document.createElement("button");
+      toggle.textContent = this.grouped ? "Все файлы" : "По папкам";
+      toggle.onclick = () => {
+        this.grouped = !this.grouped;
+        this.overview();
+      };
+      this.trail.append(toggle);
+    }
+  }
+
+  private canGroup(): boolean {
+    return this.files.length > 20 && this.folders.size > 1;
+  }
+
+  private overview(resetUrl = true): void {
+    if (resetUrl && location.hash) history.pushState(null, "", location.pathname);
+    this.selection.clearSelection();
+    if (this.root) {
+      const map = getRootMap(this.graph, this.root, this.direction);
+      this.showNodes(map.nodes, map.edges);
+      return;
+    }
+    const imports = this.graph.edges.filter((edge) => edge.kind === "import");
+    if (!this.grouped) {
+      this.showNodes(this.files, imports);
+      return;
+    }
+    this.cards.clear();
+    for (const [folder, items] of this.folders) {
+      const button = document.createElement("button");
+      button.dataset.kind = "module";
+      button.textContent = folder;
+      button.onclick = () => {
+        const ids = new Set(items.map((item) => item.id));
+        this.showNodes(items, imports.filter((edge) => ids.has(edge.sourceId)));
+        this.summary.textContent = folder + " · Внутренние импорты";
+      };
+      const card = cardElement("Папка", button, "Файлы · " + items.length);
+      card.classList.add("graphPage__card--folder");
+      this.cards.set(folder, card);
+    }
+    this.draw(folderLinks(this.folders, imports));
+  }
+
+  private showNodes(nodes: GraphNode[], edges: GraphEdge[]): void {
+    this.cards.clear();
+    const links: Link[] = [];
+    for (const node of nodes) {
+      const button = nodeButton(node);
+      const parent = node.parentId && this.nodes.get(node.parentId);
+      if (parent && parent.kind === "class") button.replaceChildren(parent.name + ".", document.createElement("wbr"), node.name);
+      const children = this.children.get(node.id) ?? [];
+      const detail = node.kind === "module" ? "Элементы · " + children.length : node.filePath + ":" + node.line;
+      const card = cardElement(elementKinds[node.kind], button, detail);
+      card.dataset.node = node.id;
+      card.classList.toggle("graphPage__card--issue", this.issues.has(node.id));
+      if (children.length) {
+        const contents = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = "Содержимое";
+        contents.append(title, ...children.map(nodeButton));
+        contents.ontoggle = () => {
+          if (!contents.isConnected) return;
+          arrange(this.cards, links);
+          this.highlightLinks(this.selected);
+          this.fit();
+        };
+        card.append(contents);
+      }
+      this.cards.set(node.id, card);
+    }
+    for (const edge of edges) {
+      if (!edge.targetId) continue;
+      links.push({ from: edge.sourceId, to: edge.targetId, kind: edge.kind, state: edge.state });
+    }
+    this.draw(links);
+  }
+
+  private draw(links: Link[]): void {
+    const container = document.getElementById("cards")!;
+    container.replaceChildren(...this.cards.values());
+    for (const [id, card] of this.cards) {
+      card.dataset.id = id;
+      card.onpointerenter = () => { if (!this.selected) this.highlightLinks(id); };
+      card.onpointerleave = () => { if (!this.selected) this.highlightLinks(); };
+    }
+    arrange(this.cards, links);
+    this.fit();
+  }
+
+  private highlightLinks(id?: string): void {
+    for (const path of this.canvas.querySelectorAll<SVGPathElement>("path[data-source]")) {
+      const from = path.dataset.source!;
+      const to = path.dataset.target!;
+      const active = this.selected
+        ? this.cards.get(from)?.dataset.node === id || this.cards.get(to)?.dataset.node === id
+        : from === id || to === id;
+      path.classList.toggle("graphView__edge--active", active);
+      path.classList.toggle("graphView__edge--muted", !!id && !active);
+    }
+  }
+}

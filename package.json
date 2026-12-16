@@ -13,7 +13,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && tsc -p src/renderer --noEmit false --sourceMap false --outDir dist/browser",
+    "build": "tsc -p tsconfig.build.json && tsc -p src/renderer && rolldown src/renderer/index.ts -f esm -o dist/browser/renderer/index.js && node -e \"require('fs').cpSync('src/html/assets','dist/html/assets',{recursive:true});require('fs').copyFileSync('src/html/GraphPage.module.css','dist/html/GraphPage.module.css')\"",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/renderer",
     "lint": "eslint .",
     "start": "node dist/cli/index.js",
@@ -25,10 +25,11 @@
     "dependency-graph",
     "visualization",
     "cli",
-    "d3"
+    "dagre"
   ],
   "license": "MIT",
   "dependencies": {
+    "@dagrejs/dagre": "^2.0.4",
     "typescript": "^6.0.3"
   },
   "devDependencies": {
@@ -36,6 +37,7 @@
     "@stylistic/eslint-plugin": "^5.10.0",
     "@types/node": "^22.20.5",
     "eslint": "^10.13.0",
+    "rolldown": "^1.2.14",
     "typescript-eslint": "^8.72.0"
   }
 }

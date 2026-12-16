@@ -1,0 +1,138 @@
+@font-face {
+  font-family: "Inter";
+  src: url("assets/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+}
+* { box-sizing: border-box; }
+html, body { position: absolute; inset: 0; margin: 0; overflow: hidden; }
+.graphPage {
+  display: grid;
+  grid-template: 62px minmax(0, 1fr) / 282px minmax(0, 1fr);
+  color: #e6eaf0;
+  background: #0b0e18;
+  font: 14px "Inter", "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+.graphPage--hidden { grid-template-columns: 0 minmax(0, 1fr); }
+.graphPage--hidden aside { display: none; }
+header, footer, nav, #trail { display: flex; align-items: center; gap: 12px; }
+header, nav, footer, aside { background: #101420; }
+header { grid-column: 1 / -1; padding: 0 18px; gap: 22px; background: #0b0e18; }
+#menu { width: 44px; height: 44px; background: url("assets/header_icon.svg") center / contain no-repeat; }
+#menu:hover { filter: brightness(1.4); }
+header strong { margin-right: auto; font: 20px "Cinzel", Georgia, serif; letter-spacing: 1px; text-transform: uppercase; }
+header span, footer, small, .graphPage__card span { color: #b4becc; font-size: 13px; }
+header span b { margin-left: 5px; color: #e6eaf0; font-weight: 500; }
+button, input, select {
+  padding: 8px 11px;
+  color: #c9d1dc;
+  background: transparent;
+  border: 0;
+  font: inherit;
+}
+button, summary, select { cursor: pointer; }
+button:hover { color: #fff; background: rgba(201, 209, 220, 0.07); }
+button[aria-current], button[aria-pressed=true] { color: #ffd36a; }
+button:focus-visible { outline: 1px solid #c9d1dc; }
+aside { display: flex; flex-direction: column; gap: 12px; padding: 18px 14px 0; background: #131824; }
+h2 { margin: 0 8px 4px; color: #c9d1dc; font: 20px "Cinzel", Georgia, serif; }
+input, select { min-width: 0; background: #0b0e18; border-radius: 2px; }
+input::placeholder { color: #9aa3ad; }
+#tree, #trail, .graphPage__card > details { overflow: auto; scrollbar-color: #3a4760 transparent; scrollbar-width: thin; }
+#tree { padding-bottom: 20px; color: #c9d1dc; }
+#tree small { display: block; padding: 0 10px 10px; overflow-wrap: anywhere; }
+#tree details > :not(summary) { margin-left: 14px; }
+summary { color: #8799b8; white-space: nowrap; }
+summary button { color: #e6eaf0; }
+#tree button[data-kind] { max-width: 235px; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+button[data-kind] {
+  display: block;
+  padding: 8px 6px;
+  background-color: transparent;
+  border: none;
+  text-align: left;
+  white-space: nowrap;
+  font: 13px Consolas, monospace;
+}
+button[data-kind]:hover { color: #fff; background: rgba(201, 209, 220, 0.07); }
+button[data-kind][aria-current] { color: #ffd36a; background: rgba(255, 211, 106, 0.07); }
+summary button[data-kind] { display: inline-block; }
+#tree button[data-kind=class]:not([aria-current]) { color: #b1cdbf; }
+#tree button[data-kind=method]:not([aria-current]) { color: #b4becc; }
+main { grid-column: 2; display: grid; grid-template-rows: 52px minmax(0, 1fr) 54px; min-width: 0; }
+nav, footer { padding: 0 18px; }
+nav { background: #101420; }
+#trail button::after { margin-left: 16px; content: "›"; color: #75839b; }
+#trail button:last-child::after { content: ""; }
+#trail button:last-child { color: #ffd36a; }
+footer { background: #101420; }
+#summary { margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#canvas {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, #171e2b, #0b0e18);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+#canvas::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 16px;
+  background: url("assets/decoLineGorizont_icon.svg") top center / 334px auto no-repeat;
+  pointer-events: none;
+}
+#canvas:active { cursor: grabbing; }
+#world { transform-origin: 0 0; }
+#links { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.graphPage__card {
+  position: absolute;
+  padding: 14px 16px;
+  width: 246px;
+  background: #1b2230;
+  border-radius: 3px;
+}
+.graphPage__card small { color: #a7b3c2; font-size: 12px; }
+.graphPage__card--active { background: #253437; }
+.graphPage__card--active small, .graphPage__card--active > button[data-kind] { color: #ffd36a; }
+.graphPage__card--issue small { color: #ffad99; }
+.graphPage__card > button[data-kind] { display: block; padding: 9px 0; width: 212px; font-size: 15px; font-weight: bold; white-space: normal; overflow-wrap: anywhere; }
+.graphPage__card span { display: block; overflow-wrap: anywhere; font-size: 12px; }
+.graphPage__card > details { margin-top: 12px; padding-top: 5px; max-height: 270px; background: rgba(11, 14, 24, 0.35); }
+@media (max-width: 940px) {
+  header span { display: none; }
+  .graphPage:not(.graphPage--hidden) { grid-template-columns: 215px minmax(0, 1fr); }
+}
+@media (max-width: 660px) {
+  header { gap: 6px; padding: 0 8px; }
+  header strong { font-size: 13px; letter-spacing: 0; }
+  #menu { width: 32px; height: 32px; }
+  #issues { font-size: 11px; }
+  aside { position: absolute; inset: 62px auto 0 0; z-index: 1; width: 270px; }
+  main { grid-column: 1 / -1; }
+  footer { gap: 6px; padding: 0 8px; }
+}
+
+button:disabled { cursor: default; opacity: 0.6; }
+
+.graphPage__card p { margin: 10px 0 0; color: #c9d1dc; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+#trail { white-space: nowrap; }
+#links path { stroke-linejoin: round; }
+.graphPage__card--folder { padding: 10px 12px; width: 158px; }
+.graphPage__card--folder small { display: none; }
+.graphPage__card--folder > button[data-kind] { padding: 4px 0; width: 134px; font-size: 19px; }
+.graphPage__card--folder span { font-size: 15px; }
+
+#tree { flex: 1; min-height: 0; }
+.elementDetailsPanel { margin: 0 -14px; padding: 16px; max-height: 50%; overflow: auto; overflow-wrap: anywhere; background: #101420; }
+.elementDetailsPanel h2 { margin: 0; font: bold 16px Consolas, monospace; color: #ffd36a; }
+.elementDetailsPanel h3 { font-size: 14px; color: #c9d1dc; }
+.elementDetailsPanel p, .elementDetailsPanel li { color: #b4becc; font-size: 13px; }
+.elementDetailsPanel ul { padding: 0; list-style: none; }
+.elementDetailsPanel li { margin-bottom: 8px; }
+.graphPage__card--muted { opacity: 0.3; }
+#links .graphView__edge--muted { opacity: 0.05; }
+#links .graphView__edge--active { opacity: 1; }
+.graphView__edge--dense { opacity: 0.3; }
+button[popover] { position: fixed; inset: auto; margin: 0; background: #253437; color: #ffd36a; }
