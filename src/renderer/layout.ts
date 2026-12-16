@@ -136,7 +136,7 @@ function arrangeFiles(cards: Map<string, HTMLElement>, links: Link[], svg: HTMLE
   drawRoutes(routes, cards, svg);
 }
 
-export function arrange(cards: Map<string, HTMLElement>, links: Link[], project: ProjectGraph, allFiles = false): void {
+export function arrange(cards: Map<string, HTMLElement>, links: Link[], project: ProjectGraph, allFiles = false, inStudy = false): void {
   const svg = document.getElementById("links")!;
   svg.querySelectorAll("path[data-source]").forEach((path) => path.remove());
   if (allFiles) return arrangeFiles(cards, links, svg);
@@ -154,10 +154,11 @@ export function arrange(cards: Map<string, HTMLElement>, links: Link[], project:
   const routes: { link: Link; points: Point[] }[] = [];
   for (const link of links) {
     const edge = graph.edge(keys.get(link.from)!, keys.get(link.to)!);
-    if (link.kind !== "annotation" && edge) {
+    if (!inStudy && link.kind !== "annotation" && edge) {
       routes.push({ link, points: edge.points.map(({ x, y }) => ({ x: projectX(x), y: projectY(y) })) });
     } else {
       const path = drawLink(link, []);
+      if (inStudy && link.kind !== "annotation" && edge) path.dataset.routing = "orthogonal";
       positionLink(path, cards.get(link.from)!, cards.get(link.to)!);
       svg.append(path);
     }

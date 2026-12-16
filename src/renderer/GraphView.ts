@@ -276,7 +276,7 @@ export class GraphView implements IGraphView {
       card.onpointerenter = () => { if (!this.selected) this.highlightLinks(id); };
       card.onpointerleave = () => { if (!this.selected) this.highlightLinks(); };
     }
-    arrange(this.cards, links, this.graph, allFiles);
+    arrange(this.cards, links, this.graph, allFiles, this.inStudy());
     this.fit();
   }
 

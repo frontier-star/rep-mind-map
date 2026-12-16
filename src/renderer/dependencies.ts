@@ -56,65 +56,6 @@ export function getRootMap(graph: ProjectGraph, root: GraphNode, direction: Dire
   return { nodes: queue.map((id) => nodes.get(id)!), edges: links };
 }
 
-function folderOf(file: GraphNode): string {
-  return file.filePath.slice(0, file.filePath.lastIndexOf("/") + 1) || "./";
-}
-
-export function groupFiles(files: GraphNode[]) {
-  const groups = new Map<string, GraphNode[]>();
-  for (const file of files) {
-    const folder = folderOf(file);
-    const items = groups.get(folder) ?? [];
-    items.push(file);
-    groups.set(folder, items);
-  }
-  return groups;
-}
-
-export function getFolderMap(files: GraphNode[], imports: GraphEdge[], nodes: Map<string, GraphNode>) {
-  const local = new Set(files.map(file => file.id));
-  const external = new Map<string, { folder: string; incoming: boolean; files: Set<GraphNode> }>();
-  const links = new Map<string, Link>();
-
-  // Одна папка может и импортировать местные файлы, и поставлять им зависимости.
-  function group(file: GraphNode, incoming: boolean): string {
-    const folder = folderOf(file);
-    const id = (incoming ? "in:" : "out:") + (folder === "./" ? file.filePath : folder);
-    if (!external.has(id)) external.set(id, { folder, incoming, files: new Set() });
-    external.get(id)!.files.add(file);
-    return id;
-  }
-
-  for (const { sourceId, targetId, state } of imports) {
-    if (!targetId || (!local.has(sourceId) && !local.has(targetId))) continue;
-    const source = nodes.get(sourceId);
-    const target = nodes.get(targetId);
-    if (!source || !target) continue;
-    const from = local.has(sourceId) ? sourceId : group(source, true);
-    const to = local.has(targetId) ? targetId : group(target, false);
-    const key = JSON.stringify([from, to]);
-    if (links.get(key)?.state !== "cyclic") links.set(key, { from, to, kind: "import", state });
-  }
-  return { external, links: [...links.values()] };
-}
-
-export function folderLinks(groups: Map<string, GraphNode[]>, edges: GraphEdge[]): Link[] {
-  const owners = new Map<string, string>();
-  for (const [folder, files] of groups) {
-    for (const file of files) owners.set(file.id, folder);
-  }
-  const pairs = new Map<string, Link>();
-  for (const edge of edges) {
-    if (edge.kind !== "import" || !edge.targetId) continue;
-    const from = owners.get(edge.sourceId);
-    const to = owners.get(edge.targetId);
-    if (!from || !to || from === to) continue;
-    const key = JSON.stringify([from, to]);
-    if (pairs.get(key)?.state !== "cyclic") pairs.set(key, { from, to, kind: edge.kind, state: edge.state });
-  }
-  return [...pairs.values()];
-}
-
 export function investigationLinks(study: Investigation, graph: ProjectGraph): Link[] {
   const references = new Map(study.steps.map((step) => [step.id, step.nodeId]));
   const visible = new Set(references.values());
