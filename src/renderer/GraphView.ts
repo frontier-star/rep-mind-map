@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode, Investigation, ProjectGraph } from "../shared/index.js";
 import type { IGraphView, IElementSelectionManager } from "./ElementSelectionManager.js";
-import { folderLinks, getFolderMap, getRootMap, groupFiles, investigationLinks, type Direction } from "./dependencies.js";
+import { getRootMap, investigationLinks, type Direction } from "./dependencies.js";
 import { cardElement, elementKinds, nameOf, nodeButton, showTree } from "./elements.js";
 import { arrange, type Link } from "./layout.js";
 import { bindViewport } from "./viewport.js";
@@ -15,11 +15,9 @@ export class GraphView implements IGraphView {
   private readonly summary: HTMLElement;
   private readonly fit: () => void;
   private readonly files: GraphNode[];
-  private readonly folders: Map<string, GraphNode[]>;
   private readonly children: Map<string, GraphNode[]>;
   private root: GraphNode | undefined;
   private direction: Direction;
-  private grouped: boolean;
   private selected: string | undefined;
   private investigation?: Investigation;
   private selection!: IElementSelectionManager;
@@ -28,7 +26,6 @@ export class GraphView implements IGraphView {
     this.graph = graph;
     this.nodes = new Map(graph.nodes.map((node) => [node.id, node]));
     this.files = graph.nodes.filter((node) => node.kind === "module");
-    this.folders = groupFiles(this.files);
     this.children = new Map();
     for (const node of graph.nodes) {
       if (!node.parentId) continue;
@@ -43,12 +40,16 @@ export class GraphView implements IGraphView {
       this.issues.add(edge.sourceId);
       if (edge.targetId) this.issues.add(edge.targetId);
     }
+    // На обзоре отмечаем и файлы с ошибками внутри функций и методов.
+    for (const id of this.issues) {
+      const parent = this.nodes.get(id)?.parentId;
+      if (parent) this.issues.add(parent);
+    }
     this.canvas = document.getElementById("canvas")!;
     this.trail = document.getElementById("trail")!;
     this.summary = document.getElementById("summary")!;
     this.fit = bindViewport(this.canvas, this.cards);
     this.direction = "outgoing";
-    this.grouped = this.canGroup();
   }
 
   connectSelection(selectionManager: IElementSelectionManager): void {
@@ -213,19 +214,7 @@ export class GraphView implements IGraphView {
         this.overview();
       };
       this.trail.append(nodeButton(this.root), direction, reset);
-    } else if (this.canGroup()) {
-      const toggle = document.createElement("button");
-      toggle.textContent = this.grouped ? "Все файлы" : "По папкам";
-      toggle.onclick = () => {
-        this.grouped = !this.grouped;
-        this.overview();
-      };
-      this.trail.append(toggle);
     }
-  }
-
-  private canGroup(): boolean {
-    return this.files.length > 20 && this.folders.size > 1;
   }
 
   private overview(resetUrl = true): void {
@@ -238,71 +227,17 @@ export class GraphView implements IGraphView {
       return;
     }
     const imports = this.graph.edges.filter((edge) => edge.kind === "import");
-    if (!this.grouped) {
-      this.showNodes(this.files, imports);
-      return;
-    }
-    const links = folderLinks(this.folders, imports);
-    const incoming = new Map<string, number>();
-    const outgoing = new Map<string, number>();
-    for (const { from, to } of links) {
-      outgoing.set(from, (outgoing.get(from) ?? 0) + 1);
-      incoming.set(to, (incoming.get(to) ?? 0) + 1);
-    }
-    this.cards.clear();
-    for (const [folder, items] of this.folders) {
-      const button = document.createElement("button");
-      button.dataset.kind = "module";
-      button.textContent = folder;
-      button.onclick = () => this.showFolder(folder, imports);
-      const inputs = incoming.get(folder) ?? 0;
-      const outputs = outgoing.get(folder) ?? 0;
-      const card = cardElement("Папка", button, "Файлы · " + items.length + "   → " + outputs + "   ← " + inputs);
-      if (!inputs && outputs) card.dataset.side = "left";
-      if (inputs && !outputs) card.dataset.side = "right";
-      button.onfocus = () => this.highlightLinks(folder);
-      button.onblur = () => this.highlightLinks();
-      card.classList.add("graphPage__card--folder");
-      this.cards.set(folder, card);
-    }
-    this.draw(links);
-    this.summary.textContent = "→ Импортирует папок · ← Импортируют эту папку · Наведите для просмотра связей";
+    this.showNodes(this.files, imports);
   }
 
-  private showFolder(folder: string, imports: GraphEdge[]): void {
-    this.clear();
-    const files = this.folders.get(folder)!;
-    const { external, links } = getFolderMap(files, imports, this.nodes);
-    this.cards.clear();
-    this.addNodes(files, links, folder);
-    for (const [key, group] of external) {
-      const files = [...group.files];
-      const button = document.createElement("button");
-      button.dataset.kind = "module";
-      button.textContent = files.length === 1 ? files[0]!.filePath : group.folder;
-      button.title = files.map(file => file.filePath).join("\n");
-      if (files.length === 1) button.dataset.id = files[0]!.id;
-      else button.onclick = () => this.showFolder(group.folder, imports);
-      const label = group.incoming ? "Кто импортирует" : "Зависимость";
-      const card = cardElement(label, button, files.length === 1 ? "" : "Связанных файлов · " + files.length);
-      card.dataset.side = group.incoming ? "left" : "right";
-      card.classList.add("graphPage__card--external");
-      this.cards.set(key, card);
-    }
-    this.draw(links);
-    this.summary.textContent = folder + " · Наведите на карточку, чтобы увидеть её связи";
-  }
-
-  private addNodes(nodes: GraphNode[], links: Link[], folder?: string): void {
+  private addNodes(nodes: GraphNode[], links: Link[]): void {
     for (const node of nodes) {
       const button = nodeButton(node);
-      if (folder) button.textContent = node.name;
       const parent = node.parentId && this.nodes.get(node.parentId);
       if (parent && parent.kind === "class") button.replaceChildren(parent.name + ".", document.createElement("wbr"), node.name);
       const children = this.children.get(node.id) ?? [];
       const detail = node.kind === "module" ? "Элементы · " + children.length : node.filePath + ":" + node.line;
-      const card = cardElement(folder ?? elementKinds[node.kind], button, detail);
-      if (folder) card.classList.add("graphPage__card--local");
+      const card = cardElement(elementKinds[node.kind], button, detail);
       card.dataset.node = node.id;
       card.classList.toggle("graphPage__card--issue", this.issues.has(node.id));
       if (children.length) {
@@ -312,7 +247,7 @@ export class GraphView implements IGraphView {
         contents.append(title, ...children.map(nodeButton));
         contents.ontoggle = () => {
           if (!contents.isConnected) return;
-          arrange(this.cards, links, this.graph);
+          arrange(this.cards, links, this.graph, nodes === this.files);
           this.highlightLinks(this.selected);
           this.fit();
         };
@@ -330,10 +265,10 @@ export class GraphView implements IGraphView {
       if (!edge.targetId) continue;
       links.push({ from: edge.sourceId, to: edge.targetId, kind: edge.kind, state: edge.state });
     }
-    this.draw(links);
+    this.draw(links, nodes === this.files);
   }
 
-  private draw(links: Link[]): void {
+  private draw(links: Link[], allFiles = false): void {
     const container = document.getElementById("cards")!;
     container.replaceChildren(...this.cards.values());
     for (const [id, card] of this.cards) {
@@ -341,7 +276,7 @@ export class GraphView implements IGraphView {
       card.onpointerenter = () => { if (!this.selected) this.highlightLinks(id); };
       card.onpointerleave = () => { if (!this.selected) this.highlightLinks(); };
     }
-    arrange(this.cards, links, this.graph);
+    arrange(this.cards, links, this.graph, allFiles);
     this.fit();
   }
 
