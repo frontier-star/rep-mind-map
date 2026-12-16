@@ -14,7 +14,7 @@ const localHosts = new Set([`${host}:${port}`, `localhost:${port}`]);
 const graphs = new Map<string, ProjectGraph>();
 const investigations = new Map<string, Investigation>();
 const clients = new Map<string, Set<ServerResponse>>();
-const pages = new HtmlPageGenerator(readFileSync(new URL("../browser/renderer/index.js", import.meta.url), "utf8"));
+const rendererPath = new URL("../browser/renderer/index.js", import.meta.url);
 const projectParser = new ProjectParser();
 const graphBuilder = new GraphBuilder();
 
@@ -144,6 +144,7 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse)
     if (!graph) return sendError(response, 404, "GRAPH_NOT_FOUND", "Граф не найден");
     const resource = live[2];
     if (resource === "view" && request.method === "GET") {
+      const pages = new HtmlPageGenerator(readFileSync(rendererPath, "utf8"));
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       response.end(pages.render(graph));
       return;
