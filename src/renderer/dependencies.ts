@@ -56,15 +56,46 @@ export function getRootMap(graph: ProjectGraph, root: GraphNode, direction: Dire
   return { nodes: queue.map((id) => nodes.get(id)!), edges: links };
 }
 
+function folderOf(file: GraphNode): string {
+  return file.filePath.slice(0, file.filePath.lastIndexOf("/") + 1) || "./";
+}
+
 export function groupFiles(files: GraphNode[]) {
   const groups = new Map<string, GraphNode[]>();
   for (const file of files) {
-    const folder = file.filePath.slice(0, file.filePath.lastIndexOf("/") + 1) || "./";
+    const folder = folderOf(file);
     const items = groups.get(folder) ?? [];
     items.push(file);
     groups.set(folder, items);
   }
   return groups;
+}
+
+export function getFolderMap(files: GraphNode[], imports: GraphEdge[], nodes: Map<string, GraphNode>) {
+  const local = new Set(files.map(file => file.id));
+  const external = new Map<string, { folder: string; incoming: boolean; files: Set<GraphNode> }>();
+  const links = new Map<string, Link>();
+
+  // Одна папка может и импортировать местные файлы, и поставлять им зависимости.
+  function group(file: GraphNode, incoming: boolean): string {
+    const folder = folderOf(file);
+    const id = (incoming ? "in:" : "out:") + (folder === "./" ? file.filePath : folder);
+    if (!external.has(id)) external.set(id, { folder, incoming, files: new Set() });
+    external.get(id)!.files.add(file);
+    return id;
+  }
+
+  for (const { sourceId, targetId, state } of imports) {
+    if (!targetId || (!local.has(sourceId) && !local.has(targetId))) continue;
+    const source = nodes.get(sourceId);
+    const target = nodes.get(targetId);
+    if (!source || !target) continue;
+    const from = local.has(sourceId) ? sourceId : group(source, true);
+    const to = local.has(targetId) ? targetId : group(target, false);
+    const key = JSON.stringify([from, to]);
+    if (links.get(key)?.state !== "cyclic") links.set(key, { from, to, kind: "import", state });
+  }
+  return { external, links: [...links.values()] };
 }
 
 export function folderLinks(groups: Map<string, GraphNode[]>, edges: GraphEdge[]): Link[] {
@@ -86,8 +117,20 @@ export function folderLinks(groups: Map<string, GraphNode[]>, edges: GraphEdge[]
 
 export function investigationLinks(study: Investigation, graph: ProjectGraph): Link[] {
   const references = new Map(study.steps.map((step) => [step.id, step.nodeId]));
-  return study.links.map(({ from, to }) => {
-    const edge = graph.edges.find((item) => item.sourceId === references.get(from) && item.targetId === references.get(to));
-    return { from, to, kind: edge?.kind ?? "annotation", state: edge?.state ?? "valid" };
-  });
+  const visible = new Set(references.values());
+  const links = new Map<string, Link>();
+  for (const { sourceId: from, targetId: to, kind, state } of graph.edges) {
+    if (!to || !visible.has(from) || !visible.has(to)) continue;
+    links.set(JSON.stringify([from, to]), { from, to, kind, state });
+  }
+  // Уточнения дополняют срез. Обратная стрелка не заменяет реальный вызов.
+  for (const step of study.links) {
+    const from = references.get(step.from)!;
+    const to = references.get(step.to)!;
+    const key = JSON.stringify([from, to]);
+    if (from !== to && !links.has(key) && !links.has(JSON.stringify([to, from]))) {
+      links.set(key, { from, to, kind: "annotation", state: "valid" });
+    }
+  }
+  return [...links.values()];
 }

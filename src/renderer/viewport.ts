@@ -70,6 +70,8 @@ export function bindViewport(canvas: HTMLElement, cards: Map<string, HTMLElement
   }
 
   canvas.onwheel = (event) => {
+    const card = event.target instanceof Element && event.target.closest<HTMLElement>(".graphPage__card");
+    if (card && card.scrollHeight > card.clientHeight && !event.ctrlKey) return;
     if (event.target instanceof Element && event.target.closest(".graphPage__card > details")) return;
     event.preventDefault();
     const bounds = canvas.getBoundingClientRect();

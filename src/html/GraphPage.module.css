@@ -119,10 +119,10 @@ button:disabled { cursor: default; opacity: 0.6; }
 .graphPage__card p { margin: 10px 0 0; color: #c9d1dc; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 #trail { white-space: nowrap; }
 #links path { stroke-linejoin: round; }
-.graphPage__card--folder { padding: 10px 12px; width: 158px; }
+.graphPage__card--folder { padding: 10px 12px; width: 206px; }
 .graphPage__card--folder small { display: none; }
-.graphPage__card--folder > button[data-kind] { padding: 4px 0; width: 134px; font-size: 19px; }
-.graphPage__card--folder span { font-size: 15px; }
+.graphPage__card--folder > button[data-kind] { padding: 4px 0; width: 182px; font-size: 19px; }
+.graphPage__card--folder span { white-space: pre-wrap; font-size: 14px; }
 
 #tree { flex: 1; min-height: 0; }
 .elementDetailsPanel { margin: 0 -14px; padding: 16px; max-height: 50%; overflow: auto; overflow-wrap: anywhere; background: #101420; }
@@ -131,8 +131,16 @@ button:disabled { cursor: default; opacity: 0.6; }
 .elementDetailsPanel p, .elementDetailsPanel li { color: #b4becc; font-size: 13px; }
 .elementDetailsPanel ul { padding: 0; list-style: none; }
 .elementDetailsPanel li { margin-bottom: 8px; }
+.graphPage__card--local { width: 294px; padding: 8px 12px; }
+.graphPage__card--local > button[data-kind] { width: 270px; padding: 4px 0; font-size: 16px; }
+.graphPage__card--local > span { position: absolute; top: 8px; right: 12px; }
+.graphPage__card--local > details { margin-top: 0; padding: 0; background: transparent; }
+.graphPage__card--external { width: 204px; padding: 10px 12px; background: #161d29; }
+.graphPage__card--external > button[data-kind] { width: 180px; color: #b6c8de; padding: 5px 0; }
 .graphPage__card--muted { opacity: 0.3; }
 #links .graphView__edge--muted { opacity: 0.05; }
 #links .graphView__edge--active { opacity: 1; }
 .graphView__edge--dense { opacity: 0.3; }
+.graphView__edge--on-demand { opacity: 0; }
+#links .graphView__edge--on-demand.graphView__edge--muted { opacity: 0; }
 button[popover] { position: fixed; inset: auto; margin: 0; background: #253437; color: #ffd36a; }

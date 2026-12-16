@@ -10,7 +10,7 @@ import type { Investigation, ProjectGraph } from "../shared/index.js";
 const server = new McpServer({
   name: "rep-mind-map", version: "0.1.0",
 }, {
-  instructions: "For code exploration maps use analyze_project once, search_nodes and inspect_node, then publish_investigation. Share the returned viewUrl. Reuse graphId and append for follow-up questions. Verify claims against workspace sources.",
+  instructions: "For code exploration maps use analyze_project once, search_nodes and inspect_node, then publish_investigation. Reuse graphId for the same project. Replace the investigation with only the steps needed to answer the current question. Append only when the user explicitly asks to extend the existing map. Verify claims against workspace sources. Share the returned viewUrl.",
 });
 const base = "http://127.0.0.1:43127";
 const graphId = z.string().regex(/^[0-9]+$/);
@@ -98,8 +98,8 @@ server.registerTool("get_investigation", {
 });
 
 server.registerTool("publish_investigation", {
-  description: "Show an explanation in the live graph. Use verified source lines, concise labels in the user's language. Links use step IDs, not node IDs. append upserts steps and adds links; replace starts over. Return viewUrl to the user.",
-  inputSchema: { graphId, mode: z.enum(["replace", "append"]), ...changeSchema.shape },
+  description: "Show only the steps relevant to the current question. Use verified source lines and concise labels in the user's language. Select existing nodes in application flow order. All original edges between selected nodes are shown automatically. Links use step IDs. Keep extra explanatory links strictly below 30% of displayed links and never reverse calls. Default to replace. Use append only on explicit request to extend the existing investigation. Return viewUrl to the user.",
+  inputSchema: { graphId, mode: z.enum(["replace", "append"]).default("replace"), ...changeSchema.shape },
 }, async ({ graphId, mode, ...change }) => {
   const result = await request<Investigation>("/" + graphId + "/investigation", mode === "append" ? "PATCH" : "PUT", change);
   return reply({ viewUrl: viewUrl(graphId), title: result.title, steps: result.steps.length, links: result.links.length });
