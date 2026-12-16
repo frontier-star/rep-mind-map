@@ -1,8 +1,8 @@
 {
-  // Сборка Node.js-части в dist/. Тесты и браузерный код в сборку не попадают.
+  // Сборка Node.js-части в dist/. Браузерный код собирается отдельно.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false
   },
-  "exclude": ["src/renderer", "src/**/*.test.ts"]
+  "exclude": ["src/renderer"]
 }

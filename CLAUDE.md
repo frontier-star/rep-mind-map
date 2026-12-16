@@ -15,14 +15,13 @@ npx rep-mind-map <путь к папке проекта>
 - Node.js ≥ 22, TypeScript, ESM (`"type": "module"`).
 - Разбор кода — `ts-morph`.
 - Отрисовка графа — D3.js (SVG, force simulation, drag, zoom).
-- Тесты — Vitest. Линтер — ESLint. Менеджер пакетов — npm.
+- Линтер — ESLint. Менеджер пакетов — npm.
 
 ## Команды
 
 Запускать из корня репозитория:
 
 - `npm run build` — сборка
-- `npm test` — тесты (Vitest)
 - `npm run lint` — ESLint
 - `npm run typecheck` — проверка типов (`tsc --noEmit`)
 - `npm start -- <путь>` — запуск собранного CLI на проекте
@@ -104,7 +103,6 @@ npx rep-mind-map <путь к папке проекта>
 - Экспорты только именованные (`export const`, `export class`, `export function`), без `export default`.
 - Импорты с расширением `.js`, даже из `.ts`-файлов: `from "../shared/types.js"`.
 - Комментарии на русском.
-- Тесты рядом с кодом: `*.test.ts`. Для тестов Parser и Graph Builder — маленькие проекты-образцы в `test/fixtures/<название>/`.
 - UML-диаграммы проекта (PlantUML) — в `docs/uml/`. Если меняется класс или его операции, обновить проектную диаграмму классов в том же коммите.
 
 ### Стили страницы графа

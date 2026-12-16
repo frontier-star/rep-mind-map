@@ -7,6 +7,5 @@
     "types": [],
     "noEmit": true
   },
-  "include": ["./**/*.ts", "../shared/**/*.ts"],
-  "exclude": ["./**/*.test.ts"]
+  "include": ["./**/*.ts", "../shared/**/*.ts"]
 }

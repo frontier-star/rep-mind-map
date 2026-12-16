@@ -5,7 +5,7 @@ import typescriptEslint from "typescript-eslint";
 // export default здесь обязателен: так ESLint находит свою конфигурацию
 export default typescriptEslint.config(
   {
-    ignores: ["dist/", "node_modules/", "test/fixtures/"],
+    ignores: ["dist/", "node_modules/"],
   },
   eslintJs.configs.recommended,
   ...typescriptEslint.configs.recommended,
@@ -38,7 +38,7 @@ export default typescriptEslint.config(
   },
   {
     // Конфигурационным файлам инструментов export default нужен по их правилам
-    files: ["eslint.config.js", "vitest.config.ts"],
+    files: ["eslint.config.js"],
     rules: {
       "no-restricted-syntax": "off",
     },

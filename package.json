@@ -15,7 +15,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc -p src/renderer --noEmit false --sourceMap false --outDir dist/browser",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/renderer",
-    "test": "vitest run",
     "lint": "eslint .",
     "start": "node dist/cli/index.js",
     "api": "node dist/api/index.js"
@@ -37,7 +36,6 @@
     "@stylistic/eslint-plugin": "^5.10.0",
     "@types/node": "^22.20.5",
     "eslint": "^10.13.0",
-    "typescript-eslint": "^8.72.0",
-    "vitest": "^5.0.5"
+    "typescript-eslint": "^8.72.0"
   }
 }
