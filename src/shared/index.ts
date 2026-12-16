@@ -90,3 +90,9 @@ export type IConsoleView = {
   showPageSaved(pagePath: string): void;
   showBrowserStatus(opened: boolean): void;
 };
+
+export type Investigation = {
+  title: string;
+  steps: { id: string; nodeId: string; title: string; line?: number | undefined; note?: string | undefined }[];
+  links: { from: string; to: string }[];
+};

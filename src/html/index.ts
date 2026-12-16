@@ -56,7 +56,7 @@ export class HtmlPageGenerator implements IPageGenerator {
     <section class="elementDetailsPanel" hidden></section>
   </aside>
   <main>
-    <nav><button id="overview">Обзор</button><div id="trail"></div></nav>
+    <nav><button id="overview">Обзор</button><button id="study" hidden>Исследование</button><div id="trail"></div></nav>
     <section id="canvas" class="graphView" tabindex="0" aria-label="Карта зависимостей">
       <div id="world"><svg id="links" aria-hidden="true">
         <defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto">

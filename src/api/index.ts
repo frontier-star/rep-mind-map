@@ -1,15 +1,20 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { GraphBuilder } from "../graph/index.js";
 import { ProjectParser } from "../parser/index.js";
-import type { ProjectGraph } from "../shared/index.js";
+import { HtmlPageGenerator } from "../html/index.js";
+import { changeInvestigation } from "./investigation.js";
+import type { Investigation, ProjectGraph } from "../shared/index.js";
 
-const port = 3000;
+const port = Number(process.argv[2] ?? 3000);
 const host = "127.0.0.1";
 const localHosts = new Set([`${host}:${port}`, `localhost:${port}`]);
 const graphs = new Map<string, ProjectGraph>();
+const investigations = new Map<string, Investigation>();
+const clients = new Map<string, Set<ServerResponse>>();
+const pages = new HtmlPageGenerator(readFileSync(new URL("../browser/renderer/index.js", import.meta.url), "utf8"));
 const projectParser = new ProjectParser();
 const graphBuilder = new GraphBuilder();
 
@@ -22,7 +27,7 @@ function sendError(response: ServerResponse, status: number, code: string, messa
   sendJson(response, status, { code, message });
 }
 
-async function readProjectPath(request: IncomingMessage): Promise<string | undefined> {
+async function readJson(request: IncomingMessage, limit: number): Promise<unknown> {
   if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     request.resume();
     return;
@@ -32,14 +37,18 @@ async function readProjectPath(request: IncomingMessage): Promise<string | undef
   let length = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     length += chunk.length;
-    if (length > 16_384) {
+    if (length > limit) {
       request.resume();
       return;
     }
     chunks.push(chunk);
   }
 
-  const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+async function readProjectPath(request: IncomingMessage): Promise<string | undefined> {
+  const body = await readJson(request, 16_384);
   if (typeof body !== "object" || body === null || !("projectPath" in body)) return;
   if (typeof body.projectPath !== "string" || !body.projectPath.trim() || body.projectPath.includes("\0")) return;
   return resolve(body.projectPath);
@@ -121,6 +130,50 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse)
   }
 
   const path = request.url?.split("?")[0];
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("X-Frame-Options", "DENY");
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  if (request.method === "GET" && path === "/status") {
+    sendJson(response, 200, { service: "rep-mind-map", graphs: [...graphs.keys()] });
+    return;
+  }
+  const live = path?.match(/^\/graphs\/(\d+)\/(view|events|investigation)$/);
+  if (live?.[1]) {
+    const id = live[1];
+    const graph = graphs.get(id);
+    if (!graph) return sendError(response, 404, "GRAPH_NOT_FOUND", "Граф не найден");
+    const resource = live[2];
+    if (resource === "view" && request.method === "GET") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end(pages.render(graph));
+      return;
+    }
+    const subscribers = clients.get(id) ?? new Set<ServerResponse>();
+    if (resource === "events" && request.method === "GET") {
+      response.writeHead(200, { "Content-Type": "text/event-stream", "Connection": "keep-alive" });
+      subscribers.add(response);
+      clients.set(id, subscribers);
+      response.on("close", () => subscribers.delete(response));
+      response.write("data: " + JSON.stringify(investigations.get(id) ?? null) + "\n\n");
+      return;
+    }
+    if (resource === "investigation") {
+      if (request.method === "GET") return sendJson(response, 200, investigations.get(id) ?? null);
+      if (request.method === "PUT" || request.method === "PATCH") {
+        const body = await readJson(request, 524288).catch(() => undefined);
+        try {
+          const previous = request.method === "PATCH" ? investigations.get(id) : undefined;
+          const next = changeInvestigation(graph, body, previous);
+          investigations.set(id, next);
+          for (const client of subscribers) client.write("data: " + JSON.stringify(next) + "\n\n");
+          return sendJson(response, 200, next);
+        } catch (error) {
+          return sendError(response, 400, "INVALID_MAP", error instanceof Error ? error.message : "Ошибка карты");
+        }
+      }
+    }
+    return sendError(response, 405, "METHOD_NOT_ALLOWED", "Недоступный метод");
+  }
   if (request.method === "POST" && path === "/graphs") {
     await createGraph(request, response);
     return;

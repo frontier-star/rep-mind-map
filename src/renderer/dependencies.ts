@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, ProjectGraph } from "../shared/index.js";
+import type { GraphEdge, GraphNode, ProjectGraph, Investigation } from "../shared/index.js";
 import type { Link } from "./layout.js";
 
 export type Direction = "outgoing" | "incoming" | "both";
@@ -82,4 +82,12 @@ export function folderLinks(groups: Map<string, GraphNode[]>, edges: GraphEdge[]
     if (pairs.get(key)?.state !== "cyclic") pairs.set(key, { from, to, kind: edge.kind, state: edge.state });
   }
   return [...pairs.values()];
+}
+
+export function investigationLinks(study: Investigation, graph: ProjectGraph): Link[] {
+  const references = new Map(study.steps.map((step) => [step.id, step.nodeId]));
+  return study.links.map(({ from, to }) => {
+    const edge = graph.edges.find((item) => item.sourceId === references.get(from) && item.targetId === references.get(to));
+    return { from, to, kind: edge?.kind ?? "annotation", state: edge?.state ?? "valid" };
+  });
 }

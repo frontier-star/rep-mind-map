@@ -1,7 +1,7 @@
-import type { GraphEdge, GraphNode, ProjectGraph } from "../shared/index.js";
+import type { GraphEdge, GraphNode, Investigation, ProjectGraph } from "../shared/index.js";
 import type { IGraphView, IElementSelectionManager } from "./ElementSelectionManager.js";
-import { folderLinks, getRootMap, groupFiles, type Direction } from "./dependencies.js";
-import { cardElement, elementKinds, nodeButton, showTree } from "./elements.js";
+import { folderLinks, getRootMap, groupFiles, investigationLinks, type Direction } from "./dependencies.js";
+import { cardElement, elementKinds, nameOf, nodeButton, showTree } from "./elements.js";
 import { arrange, type Link } from "./layout.js";
 import { bindViewport } from "./viewport.js";
 
@@ -21,6 +21,7 @@ export class GraphView implements IGraphView {
   private direction: Direction;
   private grouped: boolean;
   private selected: string | undefined;
+  private investigation?: Investigation;
   private selection!: IElementSelectionManager;
 
   constructor(graph: ProjectGraph) {
@@ -64,6 +65,7 @@ export class GraphView implements IGraphView {
     };
     document.getElementById("menu")!.onclick = () => document.body.classList.toggle("graphPage--hidden");
     document.getElementById("overview")!.onclick = () => this.overview();
+    document.getElementById("study")!.onclick = () => this.navigate("study");
     tree.oncontextmenu = (event) => this.openRootMenu(event);
     document.addEventListener("click", (event) => {
       if (!(event.target instanceof Element)) return;
@@ -77,6 +79,7 @@ export class GraphView implements IGraphView {
     window.onhashchange = () => this.restore();
     this.overview(false);
     if (location.hash) this.restore();
+    this.listenForUpdates();
   }
 
   highlightElements(selectedElementId: string, connectedElementIds: string[]): void {
@@ -85,6 +88,7 @@ export class GraphView implements IGraphView {
     this.selected = node.id;
     const visible = [...this.cards.values()].some((card) => card.dataset.node === node.id);
     if (!visible) {
+      document.getElementById("study")!.setAttribute("aria-pressed", "false");
       const ids = new Set([node.id, ...connectedElementIds]);
       const nodes = this.graph.nodes.filter((item) => ids.has(item.id));
       const edges = this.graph.edges.filter((edge) => edge.sourceId === node.id || edge.targetId === node.id);
@@ -139,13 +143,14 @@ export class GraphView implements IGraphView {
 
   private restore(): void {
     const id = decodeURIComponent(location.hash.slice(1));
-    if (id) this.selection.selectElement(id);
+    if (id === "study" && this.investigation) this.showStudy(this.investigation);
+    else if (id) this.selection.selectElement(id);
     else this.selection.clearSelection();
   }
 
   private clear(): void {
     if (!this.selected) return;
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + (this.inStudy() ? "#study" : ""));
     this.selection.clearSelection();
   }
 
@@ -180,6 +185,11 @@ export class GraphView implements IGraphView {
 
   private showControls(): void {
     this.trail.replaceChildren();
+    if (this.inStudy() && this.investigation) {
+      this.trail.textContent = this.investigation.title;
+      this.summary.textContent = "Сплошная линия — связь из кода · Жёлтый пунктир — пояснение агента";
+      return;
+    }
     this.summary.textContent = "Выберите элемент, чтобы увидеть входящие и исходящие связи";
     if (this.root) {
       const direction = document.createElement("select");
@@ -216,6 +226,7 @@ export class GraphView implements IGraphView {
 
   private overview(resetUrl = true): void {
     if (resetUrl && location.hash) history.pushState(null, "", location.pathname);
+    document.getElementById("study")!.setAttribute("aria-pressed", "false");
     this.selection.clearSelection();
     if (this.root) {
       const map = getRootMap(this.graph, this.root, this.direction);
@@ -300,5 +311,44 @@ export class GraphView implements IGraphView {
       path.classList.toggle("graphView__edge--active", active);
       path.classList.toggle("graphView__edge--muted", !!id && !active);
     }
+  }
+
+  private inStudy(): boolean {
+    return document.getElementById("study")!.getAttribute("aria-pressed") === "true";
+  }
+
+  private showStudy(study: Investigation): void {
+    document.getElementById("study")!.setAttribute("aria-pressed", "true");
+    this.selection.clearSelection();
+    this.cards.clear();
+    for (const step of study.steps) {
+      const node = this.nodes.get(step.nodeId)!;
+      const button = nodeButton(node);
+      button.textContent = step.title;
+      const detail = node.filePath + ":" + (step.line ?? node.line);
+      const card = cardElement(nameOf(node), button, detail, step.note);
+      card.dataset.node = node.id;
+      this.cards.set(step.id, card);
+    }
+    this.draw(investigationLinks(study, this.graph));
+  }
+
+  private listenForUpdates(): void {
+    if (location.protocol !== "http:" || !/^\/graphs\/\d+\/view$/.test(location.pathname)) return;
+    const events = new EventSource("events");
+    events.onmessage = (event) => {
+      if (JSON.stringify(this.investigation) === event.data) return;
+      const study: Investigation | null = JSON.parse(event.data);
+      if (!study) return;
+      this.investigation = study;
+      document.getElementById("study")!.hidden = false;
+      if (!location.hash || location.hash === "#study") {
+        history.replaceState(null, "", "#study");
+        this.showStudy(study);
+      } else {
+        this.navigate("study");
+      }
+    };
+    events.onerror = () => { this.summary.textContent = "Соединение прервано. Ожидается переподключение."; };
   }
 }

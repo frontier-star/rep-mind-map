@@ -17,7 +17,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/renderer",
     "lint": "eslint .",
     "start": "node dist/cli/index.js",
-    "api": "node dist/api/index.js"
+    "api": "node dist/api/index.js",
+    "live": "node dist/api/index.js 43127",
+    "mcp": "node dist/mcp/index.js"
   },
   "keywords": [
     "typescript",
@@ -30,7 +32,9 @@
   "license": "MIT",
   "dependencies": {
     "@dagrejs/dagre": "^2.0.4",
-    "typescript": "^6.0.3"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "typescript": "^6.0.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
