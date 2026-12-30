@@ -38,6 +38,7 @@ package "src/html" {
   class HtmlPageGenerator <<control>> {
     - rendererScript: string
     + generatePage(projectGraph: ProjectGraph, outputPath: string): string
+    + render(projectGraph: ProjectGraph): string
   }
 }
 
@@ -54,6 +55,15 @@ package "src/shared" {
     + dependencies: Dependency[]
     + parseErrors: ParseError[]
   }
+  class Investigation <<entity>> {
+    + title: string
+    + steps: object[]
+    + links: object[]
+  }
+  note right of Investigation
+    steps: id, nodeId, title, line?, note?
+    links: from, to
+  end note
   class ProjectGraph <<entity>> {
     + nodes: GraphNode[]
     + edges: GraphEdge[]
@@ -113,6 +123,9 @@ package "src/renderer" {
     + connectSelection(selectionManager: IElementSelectionManager): void
     + highlightElements(selectedElementId: string, connectedElementIds: string[]): void
     + resetHighlight(): void
+    - showStudy(study: Investigation): void
+    - showNodes(nodes: GraphNode[], edges: GraphEdge[]): void
+    - listenForUpdates(): void
   }
   class ElementSelectionManager <<control>> {
     + selectElement(elementId: string): void
@@ -154,6 +167,8 @@ ProjectGraph *-- "0..*" DependencyCycle
 GraphEdge ..> "1" CodeElement : источник
 GraphEdge ..> "0..1" CodeElement : цель
 DependencyCycle o-- "1..*" GraphEdge
+GraphView --> "1" ProjectGraph
+GraphView --> "0..1" Investigation
 GraphView ..|> IGraphView
 ElementSelectionManager ..|> IElementSelectionManager
 ElementDetailsPanel ..|> IElementDetailsPanel
