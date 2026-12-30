@@ -176,7 +176,7 @@ function arrangeVisible(cards: Map<string, HTMLElement>, links: Link[], svg: HTM
   }
   for (const link of links) {
     const group = positions.get(link.from)!;
-    const points = group.graph.edge(link.from, link.to).points.map(point => ({
+    const points = group.graph.edge(link.from, link.to).points.map((point: Point) => ({
       x: group.x + point.x, y: group.y + point.y,
     }));
     routes.push({ link, points });
@@ -212,7 +212,7 @@ export function arrange(cards: Map<string, HTMLElement>, links: Link[], project:
   for (const link of links) {
     const edge = graph.edge(keys.get(link.from)!, keys.get(link.to)!);
     if (edge) {
-      routes.push({ link, points: edge.points.map(({ x, y }) => ({ x: projectX(x), y: projectY(y) })) });
+      routes.push({ link, points: edge.points.map(({ x, y }: Point) => ({ x: projectX(x), y: projectY(y) })) });
     } else {
       const path = drawLink(link, []);
       positionLink(path, cards.get(link.from)!, cards.get(link.to)!);
