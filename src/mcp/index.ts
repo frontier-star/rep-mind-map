@@ -10,7 +10,13 @@ import type { Investigation, ProjectGraph } from "../shared/index.js";
 const server = new McpServer({
   name: "rep-mind-map", version: "0.1.0",
 }, {
-  instructions: "For code exploration maps use analyze_project once, search_nodes and inspect_node, then publish_investigation. Reuse graphId for the same project. Replace the investigation with only the steps needed to answer the current question. Append only when the user explicitly asks to extend the existing map. Verify claims against workspace sources. Share the returned viewUrl.",
+  instructions: [
+    "For code exploration maps use analyze_project once, search_nodes and inspect_node, then publish_investigation. Reuse graphId for the same project.",
+    "Replace the investigation with only the steps needed to answer the current question. Append only when the user explicitly asks to extend the existing map.",
+    "Assume the reader is new to the project. Start from the project overview. For broad questions, filter the existing file graph and identify the entry file and its trigger before exploring functions. Verify the entry point in the launch configuration or source. Import arrows show dependencies, not execution order.",
+    "Verify claims against workspace sources. Before publishing, try to answer the original question using only the visible cards and links. Fill any gaps, explain unfamiliar terms and remove detours.",
+    "Share the returned viewUrl.",
+  ].join(" "),
 });
 const base = "http://127.0.0.1:43127";
 const graphId = z.string().regex(/^[0-9]+$/);
@@ -98,7 +104,14 @@ server.registerTool("get_investigation", {
 });
 
 server.registerTool("publish_investigation", {
-  description: "Show only the steps relevant to the current question. Use verified source lines and concise labels in the user's language. Select existing nodes in application flow order. All original edges between selected nodes are shown automatically. Links use step IDs. Keep extra explanatory links strictly below 30% of displayed links and never reverse calls. Default to replace. Use append only on explicit request to extend the existing investigation. Return viewUrl to the user.",
+  description: [
+    "Select only relevant existing nodes. Preserve the source graph without imposing an execution or reading order. Use the original node name as title.",
+    "Write concise, unnumbered notes in the user's language. Mark the entry point and the answer explicitly in the relevant notes. Include verified source lines.",
+    "Keep the overview at file level. Use a short note only where it helps answer the question. Explain unfamiliar terms in context and use one concrete example when useful. Drill into methods only when needed.",
+    "Make the starting file easy to find in the map title. Check that the selected files and notes explain the result without requiring the reader to guess where to start.",
+    "All original edges between selected nodes are shown automatically. Send links: [] by default. Never invent edges to connect components or suggest a sequence. Only if the user explicitly requests extra explanatory links, use step IDs for missing connections, keep them strictly below 30% of displayed links and never reverse calls.",
+    "Default to replace. Use append only on explicit request to extend the existing investigation. Return viewUrl to the user.",
+  ].join(" "),
   inputSchema: { graphId, mode: z.enum(["replace", "append"]).default("replace"), ...changeSchema.shape },
 }, async ({ graphId, mode, ...change }) => {
   const result = await request<Investigation>("/" + graphId + "/investigation", mode === "append" ? "PATCH" : "PUT", change);
