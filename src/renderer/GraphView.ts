@@ -1,8 +1,8 @@
 import type { GraphEdge, GraphNode, Investigation, ProjectGraph } from "../shared/index.js";
 import type { IGraphView, IElementSelectionManager } from "./ElementSelectionManager.js";
-import { getRootMap, investigationLinks, type Direction } from "./dependencies.js";
-import { cardElement, elementKinds, nameOf, nodeButton, showTree } from "./elements.js";
-import { arrange, type Link } from "./layout.js";
+import { getRootMap, visibleLinks, type Direction } from "./dependencies.js";
+import { cardElement, elementKinds, nodeButton, showTree } from "./elements.js";
+import { arrange, type Layout, type Link } from "./layout.js";
 import { bindViewport } from "./viewport.js";
 
 export class GraphView implements IGraphView {
@@ -230,11 +230,16 @@ export class GraphView implements IGraphView {
     this.showNodes(this.files, imports);
   }
 
-  private addNodes(nodes: GraphNode[], links: Link[]): void {
+  private graphButton(node: GraphNode): HTMLButtonElement {
+    const button = nodeButton(node);
+    const parent = node.parentId && this.nodes.get(node.parentId);
+    if (parent && parent.kind === "class") button.replaceChildren(parent.name + ".", document.createElement("wbr"), node.name);
+    return button;
+  }
+
+  private addNodes(nodes: GraphNode[], links: Link[], layout: Layout): void {
     for (const node of nodes) {
-      const button = nodeButton(node);
-      const parent = node.parentId && this.nodes.get(node.parentId);
-      if (parent && parent.kind === "class") button.replaceChildren(parent.name + ".", document.createElement("wbr"), node.name);
+      const button = this.graphButton(node);
       const children = this.children.get(node.id) ?? [];
       const detail = node.kind === "module" ? "Элементы · " + children.length : node.filePath + ":" + node.line;
       const card = cardElement(elementKinds[node.kind], button, detail);
@@ -247,7 +252,7 @@ export class GraphView implements IGraphView {
         contents.append(title, ...children.map(nodeButton));
         contents.ontoggle = () => {
           if (!contents.isConnected) return;
-          arrange(this.cards, links, this.graph, nodes === this.files);
+          arrange(this.cards, links, this.graph, layout);
           this.highlightLinks(this.selected);
           this.fit();
         };
@@ -259,16 +264,13 @@ export class GraphView implements IGraphView {
 
   private showNodes(nodes: GraphNode[], edges: GraphEdge[]): void {
     this.cards.clear();
-    const links: Link[] = [];
-    this.addNodes(nodes, links);
-    for (const edge of edges) {
-      if (!edge.targetId) continue;
-      links.push({ from: edge.sourceId, to: edge.targetId, kind: edge.kind, state: edge.state });
-    }
-    this.draw(links, nodes === this.files);
+    const links = visibleLinks(edges);
+    const layout = nodes === this.files ? "visible" : "project";
+    this.addNodes(nodes, links, layout);
+    this.draw(links, layout);
   }
 
-  private draw(links: Link[], allFiles = false): void {
+  private draw(links: Link[], layout: Layout): void {
     const container = document.getElementById("cards")!;
     container.replaceChildren(...this.cards.values());
     for (const [id, card] of this.cards) {
@@ -276,7 +278,7 @@ export class GraphView implements IGraphView {
       card.onpointerenter = () => { if (!this.selected) this.highlightLinks(id); };
       card.onpointerleave = () => { if (!this.selected) this.highlightLinks(); };
     }
-    arrange(this.cards, links, this.graph, allFiles, this.inStudy());
+    arrange(this.cards, links, this.graph, layout);
     this.fit();
   }
 
@@ -300,18 +302,18 @@ export class GraphView implements IGraphView {
     document.getElementById("study")!.setAttribute("aria-pressed", "true");
     this.selection.clearSelection();
     this.cards.clear();
-    for (const step of study.steps) {
-      const node = this.nodes.get(step.nodeId)!;
-      const button = nodeButton(node);
-      button.textContent = step.title;
-      const detail = node.filePath + ":" + (step.line ?? node.line);
-      const card = cardElement(nameOf(node), button, detail, step.note);
+    const selected = new Set(study.steps.map(step => step.nodeId));
+    for (const node of this.graph.nodes) {
+      if (!selected.has(node.id)) continue;
+      const notes = study.steps.filter(step => step.nodeId === node.id);
+      const detail = node.filePath + ":" + (notes[0]?.line ?? node.line);
+      const note = notes.map(step => step.note).filter(Boolean).join(" ");
+      const card = cardElement(elementKinds[node.kind], this.graphButton(node), detail, note);
       card.dataset.node = node.id;
-      const existing = this.cards.get(node.id);
-      if (existing) existing.append(...card.children);
-      else this.cards.set(node.id, card);
+      card.classList.toggle("graphPage__card--issue", this.issues.has(node.id));
+      this.cards.set(node.id, card);
     }
-    this.draw(investigationLinks(study, this.graph));
+    this.draw(visibleLinks(this.graph.edges, study), "visible");
   }
 
   private listenForUpdates(): void {

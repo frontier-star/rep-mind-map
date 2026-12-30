@@ -8,6 +8,9 @@ export type Link = {
   state: "valid" | "cyclic" | "broken";
 };
 
+// Обзор и исследование строятся по видимым карточкам. Окружение узла сохраняет позиции проекта.
+export type Layout = "visible" | "project";
+
 type Point = { x: number; y: number };
 
 function drawLink(link: Link, points: Point[]): SVGPathElement {
@@ -71,15 +74,68 @@ function buildLayout(project: ProjectGraph) {
   return { graph, keys };
 }
 
-function arrangeFiles(cards: Map<string, HTMLElement>, links: Link[], svg: HTMLElement): void {
-  const imports = new dagre.graphlib.Graph();
-  for (const id of cards.keys()) imports.setNode(id);
-  for (const link of links) imports.setEdge(link.from, link.to);
-  const components = dagre.graphlib.alg.components(imports);
+function splitColumns(graph: dagre.graphlib.Graph): void {
+  const maxColumnHeight = 1440;
+  const rowGap = 32;
+  const columns = new Map<number, string[]>();
+  for (const id of graph.nodes()) {
+    const { x } = graph.node(id);
+    const column = columns.get(x) ?? [];
+    column.push(id);
+    columns.set(x, column);
+  }
+
+  const ranks = new Map<string, number>();
+  let rank = 0;
+  let split = false;
+  for (const [, ids] of [...columns].sort(([a], [b]) => a - b)) {
+    ids.sort((a, b) => graph.node(a).y - graph.node(b).y);
+    let height = 0;
+    for (const id of ids) {
+      const rowHeight = graph.node(id).height;
+      if (height && height + rowGap + rowHeight > maxColumnHeight) {
+        rank += 2;
+        height = 0;
+        split = true;
+      }
+      ranks.set(id, rank);
+      height += (height ? rowGap : 0) + rowHeight;
+    }
+    rank += 2;
+  }
+  if (!split) return;
+
+  // Фиксируем новые колонки, чтобы Dagre проложил связи между ними.
+  const routed = new dagre.graphlib.Graph({ multigraph: true });
+  routed.setGraph({ ...graph.graph(), edgesep: 2, ranker: "none" });
+  for (const [id, fixedRank] of ranks) {
+    const { width, height } = graph.node(id);
+    routed.setNode(id, { width, height, rank: fixedRank });
+  }
+  const edges = graph.edges().map(({ v, w }, index) => {
+    const reverse = ranks.get(v)! > ranks.get(w)!;
+    const edge = { v: reverse ? w : v, w: reverse ? v : w, name: String(index) };
+    routed.setEdge(edge, {});
+    return { v, w, edge, reverse };
+  });
+  dagre.layout(routed);
+  for (const id of graph.nodes()) Object.assign(graph.node(id), routed.node(id));
+  for (const { v, w, edge, reverse } of edges) {
+    const { points } = routed.edge(edge);
+    graph.edge(v, w).points = reverse ? [...points].reverse() : points;
+  }
+  graph.setGraph(routed.graph());
+}
+
+function arrangeVisible(cards: Map<string, HTMLElement>, links: Link[], svg: HTMLElement): void {
+  const visible = new dagre.graphlib.Graph();
+  for (const id of cards.keys()) visible.setNode(id);
+  for (const link of links) visible.setEdge(link.from, link.to);
+  const components = dagre.graphlib.alg.components(visible);
   const isolated: string[] = [];
   const groups = [];
   for (const ids of components) {
-    if (ids.length === 1 && !imports.hasEdge(ids[0]!, ids[0]!)) {
+    if (ids.length === 1 && !visible.hasEdge(ids[0]!, ids[0]!)) {
       isolated.push(ids[0]!);
       continue;
     }
@@ -88,9 +144,10 @@ function arrangeFiles(cards: Map<string, HTMLElement>, links: Link[], svg: HTMLE
     for (const id of ids) {
       const card = cards.get(id)!;
       graph.setNode(id, { width: card.offsetWidth, height: card.offsetHeight });
-      for (const edge of imports.outEdges(id)!) graph.setEdge(edge, {});
+      for (const edge of visible.outEdges(id)!) graph.setEdge(edge, {});
     }
     dagre.layout(graph);
+    splitColumns(graph);
     groups.push(graph);
   }
 
@@ -136,10 +193,10 @@ function arrangeFiles(cards: Map<string, HTMLElement>, links: Link[], svg: HTMLE
   drawRoutes(routes, cards, svg);
 }
 
-export function arrange(cards: Map<string, HTMLElement>, links: Link[], project: ProjectGraph, allFiles = false, inStudy = false): void {
+export function arrange(cards: Map<string, HTMLElement>, links: Link[], project: ProjectGraph, layout: Layout): void {
   const svg = document.getElementById("links")!;
   svg.querySelectorAll("path[data-source]").forEach((path) => path.remove());
-  if (allFiles) return arrangeFiles(cards, links, svg);
+  if (layout === "visible") return arrangeVisible(cards, links, svg);
   const { graph, keys } = projectLayout(project);
   const centers = [...cards.keys()].map(id => graph.node(keys.get(id)!));
   const projectX = compressGaps(centers.map(point => point.x), 446);
@@ -154,11 +211,10 @@ export function arrange(cards: Map<string, HTMLElement>, links: Link[], project:
   const routes: { link: Link; points: Point[] }[] = [];
   for (const link of links) {
     const edge = graph.edge(keys.get(link.from)!, keys.get(link.to)!);
-    if (!inStudy && link.kind !== "annotation" && edge) {
+    if (edge) {
       routes.push({ link, points: edge.points.map(({ x, y }) => ({ x: projectX(x), y: projectY(y) })) });
     } else {
       const path = drawLink(link, []);
-      if (inStudy && link.kind !== "annotation" && edge) path.dataset.routing = "orthogonal";
       positionLink(path, cards.get(link.from)!, cards.get(link.to)!);
       svg.append(path);
     }

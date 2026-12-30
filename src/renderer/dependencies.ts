@@ -56,20 +56,24 @@ export function getRootMap(graph: ProjectGraph, root: GraphNode, direction: Dire
   return { nodes: queue.map((id) => nodes.get(id)!), edges: links };
 }
 
-export function investigationLinks(study: Investigation, graph: ProjectGraph): Link[] {
-  const references = new Map(study.steps.map((step) => [step.id, step.nodeId]));
-  const visible = new Set(references.values());
+export function visibleLinks(edges: GraphEdge[], study?: Investigation): Link[] {
+  const visible = study && new Set(study.steps.map(step => step.nodeId));
   const links = new Map<string, Link>();
-  for (const { sourceId: from, targetId: to, kind, state } of graph.edges) {
-    if (!to || !visible.has(from) || !visible.has(to)) continue;
+  for (const { sourceId: from, targetId: to, kind, state } of edges) {
+    if (!to || (visible && (!visible.has(from) || !visible.has(to)))) continue;
     links.set(JSON.stringify([from, to]), { from, to, kind, state });
   }
+  if (!study?.links.length) return [...links.values()];
+  const references = new Map(study.steps.map(step => [step.id, step.nodeId]));
   // Уточнения дополняют срез. Обратная стрелка не заменяет реальный вызов.
+  const sourceCount = links.size;
   for (const step of study.links) {
     const from = references.get(step.from)!;
     const to = references.get(step.to)!;
     const key = JSON.stringify([from, to]);
     if (from !== to && !links.has(key) && !links.has(JSON.stringify([to, from]))) {
+      // Доля пояснений после добавления должна остаться строго ниже 30%.
+      if ((links.size + 1 - sourceCount) * 10 >= (links.size + 1) * 3) break;
       links.set(key, { from, to, kind: "annotation", state: "valid" });
     }
   }
