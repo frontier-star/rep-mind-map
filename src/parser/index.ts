@@ -87,6 +87,7 @@ export class ProjectParser implements IProjectParser {
       }
     }
 
+    this.resolveAmdImports(projectPath, calls, projectFiles, dependencies);
     this.resolveCalls(checker, calls, declarations, dependencies);
     return { fileCount: filePaths.length, elements, dependencies, parseErrors };
   }
@@ -138,6 +139,63 @@ export class ProjectParser implements IProjectParser {
       if (seen.has(key)) continue;
       seen.add(key);
       dependencies.push({ sourceId, targetReference, kind: "call" });
+    }
+  }
+
+  private resolveAmdImports(
+    projectPath: string,
+    calls: Map<ts.CallExpression | ts.NewExpression, string>,
+    projectFiles: Set<string>,
+    dependencies: Dependency[],
+  ): void {
+    const namedModules = new Map<string, Set<string>>();
+    const anonymousModules = new Set<string>();
+    const imports: { filePath: string; moduleName: string | undefined; references: ts.NodeArray<ts.Expression> }[] = [];
+    for (const [call] of calls) {
+      if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression) || call.expression.text !== "define") continue;
+      const [first, second] = call.arguments;
+      if (!first) continue;
+      const filePath = relative(projectPath, call.getSourceFile().fileName).split(sep).join("/");
+      const moduleName = ts.isStringLiteral(first) ? first.text : undefined;
+      if (moduleName !== undefined) {
+        const files = namedModules.get(moduleName) ?? new Set<string>();
+        files.add(filePath);
+        namedModules.set(moduleName, files);
+      } else {
+        anonymousModules.add(filePath);
+      }
+      const list = moduleName === undefined ? first : second;
+      if (list && ts.isArrayLiteralExpression(list)) imports.push({ filePath, moduleName, references: list.elements });
+    }
+
+    const seen = new Set(dependencies.filter(({ kind }) => kind === "import")
+      .map(({ sourceId, targetReference }) => JSON.stringify([sourceId, targetReference])));
+    for (const { filePath, moduleName, references } of imports) {
+      for (const reference of references) {
+        if (!ts.isStringLiteral(reference) || ["require", "exports", "module"].includes(reference.text)) continue;
+        const id = reference.text;
+        const isRelative = id.startsWith("./") || id.startsWith("../");
+        const logicalId = isRelative && moduleName ? posix.normalize(posix.join(posix.dirname(moduleName), id)) : id;
+        const named = namedModules.get(logicalId);
+        let targetReference: string | undefined;
+        if (named) {
+          if (named.size === 1) targetReference = named.values().next().value;
+        } else if (isRelative) {
+          targetReference = resolveImport(filePath, id, projectFiles);
+        } else {
+          // Сопоставляем анонимный AMD-модуль с путём, только если совпадение единственное.
+          const matches = [...anonymousModules].filter((path) => {
+            const withoutExtension = path.slice(0, -extname(path).length);
+            return withoutExtension === id || withoutExtension.endsWith("/" + id);
+          });
+          if (matches.length === 1) targetReference = matches[0];
+        }
+        if (!targetReference || targetReference === filePath) continue;
+        const key = JSON.stringify([filePath, targetReference]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        dependencies.push({ sourceId: filePath, targetReference, kind: "import" });
+      }
     }
   }
 
